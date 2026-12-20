@@ -1,170 +1,267 @@
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#101b35">
-  <title>پاتوق درسی هفتمی‌ها</title>
+  <meta name="theme-color" content="#101b32">
+  <title>پاتوق درسی هفتمی‌ها | آزمون آنلاین</title>
   <link rel="stylesheet" href="/style.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #f3f5fa;
+      color: #17243b;
+      font-family: Tahoma, Arial, sans-serif;
+    }
+    .hero {
+      background: linear-gradient(135deg,#101b32,#1d3154);
+      color: white;
+      padding: 38px 20px;
+      text-align: center;
+      border-radius: 0 0 28px 28px;
+    }
+    .hero h1 { margin: 0 0 12px; font-size: 27px; }
+    .hero p { color: #d7dfed; line-height: 2; margin: 0; }
+    .container {
+      width: min(900px,92%);
+      margin: 25px auto;
+    }
+    .section-title { margin: 25px 0 15px; }
+    .exam-card {
+      background: white;
+      border: 1px solid #e1e6ef;
+      border-radius: 17px;
+      padding: 20px;
+      margin-bottom: 15px;
+      box-shadow: 0 5px 20px #1527440a;
+    }
+    .exam-card h3 { margin-top: 0; }
+    .exam-card p { color: #64748b; line-height: 1.9; }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: #64748b;
+      font-size: 13px;
+      margin: 14px 0;
+    }
+    .btn {
+      border: 0;
+      border-radius: 10px;
+      background: #c49a43;
+      color: #17243b;
+      font-weight: bold;
+      padding: 12px 20px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .secondary {
+      background: #e9edf5;
+      color: #263650;
+    }
+    .entry {
+      display: none;
+      margin-top: 16px;
+      border-top: 1px solid #edf0f5;
+      padding-top: 16px;
+    }
+    input {
+      width: 100%;
+      padding: 13px;
+      margin: 7px 0;
+      border: 1px solid #dce2ed;
+      border-radius: 9px;
+      font: inherit;
+    }
+    .message {
+      margin-top: 12px;
+      color: #b45309;
+      line-height: 1.8;
+      font-size: 13px;
+    }
+    .empty {
+      background: white;
+      border-radius: 15px;
+      padding: 30px 15px;
+      text-align: center;
+      color: #64748b;
+      line-height: 2;
+    }
+    footer {
+      text-align: center;
+      padding: 25px;
+      color: #7b8799;
+      font-size: 12px;
+    }
+    .admin-link {
+      display: inline-block;
+      margin-top: 12px;
+      color: #64748b;
+      text-decoration: none;
+    }
+  </style>
 </head>
 <body>
 
-<header class="topbar">
-  <div class="brand">
-    <div class="brand-icon">پ</div>
-    <div>
-      <h2>پاتوق درسی</h2>
-      <small>ویژه دانش‌آموزان پایه هفتم</small>
-    </div>
-  </div>
-  <a href="/admin.html" class="admin-link">پنل مدیریت</a>
-</header>
+  <header class="hero">
+    <h1>پاتوق درسی هفتمی‌ها</h1>
+    <p>آزمون بده، نتیجه‌ات را ببین و پیشرفت کن.</p>
+  </header>
 
-<main class="container">
+  <main class="container">
+    <h2 class="section-title">آزمون‌های در دسترس</h2>
 
-  <section class="hero">
-    <span class="eyebrow">سامانه هوشمند آزمون آنلاین</span>
-    <h1>به پاتوق درسی هفتمی‌ها خوش آمدید</h1>
-    <p>
-      اینجا می‌توانی در آزمون‌های آنلاین شرکت کنی،
-      نتیجه‌ات را ببینی و پیشرفت درسی خودت را دنبال کنی.
-    </p>
-  </section>
-
-  <section class="auth-grid">
-
-    <div class="panel">
-      <h2>ورود به حساب</h2>
-      <p class="muted">اگر قبلاً ثبت‌نام کرده‌ای وارد شو.</p>
-
-      <form id="loginForm">
-        <label for="loginUsername">نام کاربری</label>
-        <input id="loginUsername" required autocomplete="username">
-
-        <label for="loginPassword">رمز عبور</label>
-        <input id="loginPassword" type="password" required
-          autocomplete="current-password">
-
-        <button type="submit" class="primary-btn">ورود به حساب</button>
-      </form>
+    <div id="examList">
+      <div class="empty">در حال دریافت آزمون‌ها...</div>
     </div>
 
-    <div class="panel">
-      <h2>ثبت‌نام دانش‌آموز</h2>
-      <p class="muted">برای شرکت در آزمون‌ها حساب بساز.</p>
+    <p id="globalMessage" class="message"></p>
 
-      <form id="registerForm">
-        <label for="name">نام</label>
-        <input id="name" required maxlength="100">
+    <footer>
+      پاتوق درسی هفتمی‌ها
+      <br>
+      <a class="admin-link" href="/admin.html">ورود مدیریت</a>
+    </footer>
+  </main>
 
-        <label for="family">نام خانوادگی</label>
-        <input id="family" required maxlength="100">
+  <script>
+    const examList = document.getElementById("examList");
+    const globalMessage = document.getElementById("globalMessage");
 
-        <label for="username">نام کاربری</label>
-        <input id="username" required maxlength="80"
-          autocomplete="username">
+    function escapeHTML(value) {
+      return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+      })[char]);
+    }
 
-        <label for="password">رمز عبور (حداقل ۸ کاراکتر)</label>
-        <input id="password" type="password" minlength="8" required
-          autocomplete="new-password">
+    function formatDate(value) {
+      if (!value) return "بدون زمان‌بندی مشخص";
+      return new Date(value).toLocaleString("fa-IR");
+    }
 
-        <button type="submit" class="primary-btn">ساخت حساب</button>
-      </form>
-    </div>
+    async function loadExams() {
+      try {
+        const response = await fetch("/api/exams");
+        if (!response.ok) throw new Error("دریافت آزمون‌ها ناموفق بود.");
 
-  </section>
+        const exams = await response.json();
 
-  <div id="message" class="message" role="status"></div>
+        if (!exams.length) {
+          examList.innerHTML = `
+            <div class="empty">
+              فعلاً آزمونی برای شرکت وجود ندارد.
+              <br>
+              بعداً دوباره سر بزن!
+            </div>`;
+          return;
+        }
 
-  <section class="features">
-    <h2>امکانات آزمون‌ها</h2>
-    <div class="feature-grid">
-      <article class="feature-card">
-        <span>📘</span>
-        <h3>دفترچه اول</h3>
-        <p>۶۰ دقیقه زمان پاسخ‌گویی</p>
-      </article>
+        examList.innerHTML = exams.map(exam => `
+          <article class="exam-card">
+            <h3>${escapeHTML(exam.title)}</h3>
+            <p>${escapeHTML(exam.description || "آزمون آنلاین")}</p>
 
-      <article class="feature-card">
-        <span>📗</span>
-        <h3>دفترچه دوم</h3>
-        <p>۲۵ دقیقه زمان پاسخ‌گویی</p>
-      </article>
+            <div class="meta">
+              <span>دفترچه اول: ۶۰ دقیقه</span>
+              <span>دفترچه دوم: ۲۵ دقیقه</span>
+            </div>
 
-      <article class="feature-card">
-        <span>🏆</span>
-        <h3>رتبه و کارنامه</h3>
-        <p>مشاهده نتیجه پس از تحویل آزمون</p>
-      </article>
-    </div>
-  </section>
+            <div class="meta">
+              <span>شروع: ${escapeHTML(formatDate(exam.start_at))}</span>
+              <span>پایان ورود: ${escapeHTML(formatDate(exam.entry_deadline))}</span>
+            </div>
 
-</main>
+            <button
+              class="btn"
+              ${exam.canEnter ? "" : "disabled"}
+              onclick="toggleEntry('${exam.id}')">
+              ${exam.canEnter ? "شرکت در آزمون" : "فعلاً امکان ورود نیست"}
+            </button>
 
-<footer>
-  <p>پاتوق درسی هفتمی‌ها | یادگیری، تلاش، پیشرفت</p>
-</footer>
+            <div class="entry" id="entry-${exam.id}">
+              <input
+                id="name-${exam.id}"
+                maxlength="100"
+                placeholder="نام">
 
-<script>
-const message = document.getElementById("message");
+              <input
+                id="family-${exam.id}"
+                maxlength="100"
+                placeholder="نام خانوادگی">
 
-function showMessage(text, success = false) {
-  message.textContent = text;
-  message.className = success
-    ? "message success"
-    : "message error";
-}
+              <button
+                class="btn"
+                onclick="startExam('${exam.id}')">
+                شروع آزمون
+              </button>
 
-async function sendRequest(url, data) {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify(data)
-  });
+              <button
+                class="btn secondary"
+                onclick="toggleEntry('${exam.id}')">
+                انصراف
+              </button>
 
-  const result = await response.json();
+              <div class="message" id="message-${exam.id}"></div>
+            </div>
+          </article>
+        `).join("");
 
-  if (!response.ok) {
-    throw new Error(result.error || "خطایی رخ داد.");
-  }
+      } catch (error) {
+        examList.innerHTML = `
+          <div class="empty">
+            دریافت اطلاعات با خطا روبه‌رو شد.
+            <br>
+            لطفاً صفحه را دوباره بارگذاری کن.
+          </div>`;
+      }
+    }
 
-  return result;
-}
+    function toggleEntry(id) {
+      const element = document.getElementById("entry-" + id);
+      element.style.display =
+        element.style.display === "block" ? "none" : "block";
+    }
 
-document.getElementById("loginForm").addEventListener("submit", async event => {
-  event.preventDefault();
+    async function startExam(id) {
+      const name = document.getElementById("name-" + id).value.trim();
+      const family = document.getElementById("family-" + id).value.trim();
+      const message = document.getElementById("message-" + id);
 
-  try {
-    await sendRequest("/api/student/login", {
-      username: document.getElementById("loginUsername").value,
-      password: document.getElementById("loginPassword").value
-    });
+      if (!name || !family) {
+        message.textContent = "نام و نام خانوادگی را وارد کن.";
+        return;
+      }
 
-    location.href = "/student.html";
-  } catch (error) {
-    showMessage(error.message);
-  }
-});
+      message.textContent = "در حال شروع آزمون...";
 
-document.getElementById("registerForm").addEventListener("submit", async event => {
-  event.preventDefault();
+      try {
+        const response = await fetch(`/api/exams/${id}/start`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, family })
+        });
 
-  try {
-    await sendRequest("/api/student/register", {
-      name: document.getElementById("name").value,
-      family: document.getElementById("family").value,
-      username: document.getElementById("username").value,
-      password: document.getElementById("password").value
-    });
+        const data = await response.json();
 
-    location.href = "/student.html";
-  } catch (error) {
-    showMessage(error.message);
-  }
-});
-</script>
+        if (!response.ok) {
+          message.textContent = data.error || "شروع آزمون ممکن نشد.";
+          return;
+        }
 
+        location.href = `/exam.html?attempt=${encodeURIComponent(data.attemptId)}`;
+
+      } catch (error) {
+        message.textContent = "ارتباط با سرور برقرار نشد.";
+      }
+    }
+
+    loadExams();
+  </script>
 </body>
 </html>
