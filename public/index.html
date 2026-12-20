@@ -1,0 +1,170 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101b35">
+  <title>پاتوق درسی هفتمی‌ها</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-icon">پ</div>
+    <div>
+      <h2>پاتوق درسی</h2>
+      <small>ویژه دانش‌آموزان پایه هفتم</small>
+    </div>
+  </div>
+  <a href="/admin.html" class="admin-link">پنل مدیریت</a>
+</header>
+
+<main class="container">
+
+  <section class="hero">
+    <span class="eyebrow">سامانه هوشمند آزمون آنلاین</span>
+    <h1>به پاتوق درسی هفتمی‌ها خوش آمدید</h1>
+    <p>
+      اینجا می‌توانی در آزمون‌های آنلاین شرکت کنی،
+      نتیجه‌ات را ببینی و پیشرفت درسی خودت را دنبال کنی.
+    </p>
+  </section>
+
+  <section class="auth-grid">
+
+    <div class="panel">
+      <h2>ورود به حساب</h2>
+      <p class="muted">اگر قبلاً ثبت‌نام کرده‌ای وارد شو.</p>
+
+      <form id="loginForm">
+        <label for="loginUsername">نام کاربری</label>
+        <input id="loginUsername" required autocomplete="username">
+
+        <label for="loginPassword">رمز عبور</label>
+        <input id="loginPassword" type="password" required
+          autocomplete="current-password">
+
+        <button type="submit" class="primary-btn">ورود به حساب</button>
+      </form>
+    </div>
+
+    <div class="panel">
+      <h2>ثبت‌نام دانش‌آموز</h2>
+      <p class="muted">برای شرکت در آزمون‌ها حساب بساز.</p>
+
+      <form id="registerForm">
+        <label for="name">نام</label>
+        <input id="name" required maxlength="100">
+
+        <label for="family">نام خانوادگی</label>
+        <input id="family" required maxlength="100">
+
+        <label for="username">نام کاربری</label>
+        <input id="username" required maxlength="80"
+          autocomplete="username">
+
+        <label for="password">رمز عبور (حداقل ۸ کاراکتر)</label>
+        <input id="password" type="password" minlength="8" required
+          autocomplete="new-password">
+
+        <button type="submit" class="primary-btn">ساخت حساب</button>
+      </form>
+    </div>
+
+  </section>
+
+  <div id="message" class="message" role="status"></div>
+
+  <section class="features">
+    <h2>امکانات آزمون‌ها</h2>
+    <div class="feature-grid">
+      <article class="feature-card">
+        <span>📘</span>
+        <h3>دفترچه اول</h3>
+        <p>۶۰ دقیقه زمان پاسخ‌گویی</p>
+      </article>
+
+      <article class="feature-card">
+        <span>📗</span>
+        <h3>دفترچه دوم</h3>
+        <p>۲۵ دقیقه زمان پاسخ‌گویی</p>
+      </article>
+
+      <article class="feature-card">
+        <span>🏆</span>
+        <h3>رتبه و کارنامه</h3>
+        <p>مشاهده نتیجه پس از تحویل آزمون</p>
+      </article>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <p>پاتوق درسی هفتمی‌ها | یادگیری، تلاش، پیشرفت</p>
+</footer>
+
+<script>
+const message = document.getElementById("message");
+
+function showMessage(text, success = false) {
+  message.textContent = text;
+  message.className = success
+    ? "message success"
+    : "message error";
+}
+
+async function sendRequest(url, data) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify(data)
+  });
+
+  const result = await response.json();
+
+  if (!response.ok) {
+    throw new Error(result.error || "خطایی رخ داد.");
+  }
+
+  return result;
+}
+
+document.getElementById("loginForm").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  try {
+    await sendRequest("/api/student/login", {
+      username: document.getElementById("loginUsername").value,
+      password: document.getElementById("loginPassword").value
+    });
+
+    location.href = "/student.html";
+  } catch (error) {
+    showMessage(error.message);
+  }
+});
+
+document.getElementById("registerForm").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  try {
+    await sendRequest("/api/student/register", {
+      name: document.getElementById("name").value,
+      family: document.getElementById("family").value,
+      username: document.getElementById("username").value,
+      password: document.getElementById("password").value
+    });
+
+    location.href = "/student.html";
+  } catch (error) {
+    showMessage(error.message);
+  }
+});
+</script>
+
+</body>
+</html>
