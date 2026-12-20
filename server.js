@@ -24,11 +24,9 @@ if (!SESSION_SECRET || SESSION_SECRET.length < 32) {
   process.exit(1);
 }
 
-// -------------------------
 // تنظیمات اصلی
-// -------------------------
-
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 
 app.use(helmet({
   contentSecurityPolicy: false
@@ -52,17 +50,11 @@ app.use(session({
 
 app.use(express.static(path.join(__dirname, "public")));
 
-// -------------------------
 // حافظه موقت سرور
-// -------------------------
-
 const exams = new Map();
 const attempts = new Map();
 
-// -------------------------
 // ابزارهای عمومی
-// -------------------------
-
 function makeId() {
   return crypto.randomUUID();
 }
@@ -91,7 +83,8 @@ function validDate(value) {
 function sendError(res, status, message) {
   return res.status(status).json({
     success: false,
-    error: message
+    error: message,
+    message
   });
 }
 
@@ -103,10 +96,7 @@ function requireAdmin(req, res, next) {
   next();
 }
 
-// -------------------------
 // اعتبارسنجی سؤال‌ها
-// -------------------------
-
 function normalizeQuestions(input) {
   const questions = Array.isArray(input)
     ? input
@@ -164,18 +154,11 @@ function normalizeQuestions(input) {
       );
     }
 
-    return {
-      text,
-      options,
-      answer
-    };
+    return { text, options, answer };
   });
 }
 
-// -------------------------
 // تصحیح دفترچه
-// -------------------------
-
 function gradeBooklet(questions, answers) {
   let correct = 0;
   let wrong = 0;
@@ -186,28 +169,16 @@ function gradeBooklet(questions, answers) {
 
     if (given === undefined || given === null || given === "") {
       unanswered++;
-
-      return {
-        question: index + 1,
-        status: "unanswered"
-      };
+      return { question: index + 1, status: "unanswered" };
     }
 
     if (Number(given) === question.answer) {
       correct++;
-
-      return {
-        question: index + 1,
-        status: "correct"
-      };
+      return { question: index + 1, status: "correct" };
     }
 
     wrong++;
-
-    return {
-      question: index + 1,
-      status: "wrong"
-    };
+    return { question: index + 1, status: "wrong" };
   });
 
   const total = questions.length;
@@ -215,14 +186,7 @@ function gradeBooklet(questions, answers) {
     ? Math.round((correct / total) * 10000) / 100
     : 0;
 
-  return {
-    correct,
-    wrong,
-    unanswered,
-    total,
-    percent,
-    details
-  };
+  return { correct, wrong, unanswered, total, percent, details };
 }
 
 function calculateResult(attempt) {
@@ -231,15 +195,11 @@ function calculateResult(attempt) {
 
   const totalCorrect = first.correct + second.correct;
   const totalWrong = first.wrong + second.wrong;
-  const totalUnanswered =
-    first.unanswered + second.unanswered;
-
+  const totalUnanswered = first.unanswered + second.unanswered;
   const totalQuestions = first.total + second.total;
 
   const percent = totalQuestions
-    ? Math.round(
-        (totalCorrect / totalQuestions) * 10000
-      ) / 100
+    ? Math.round((totalCorrect / totalQuestions) * 10000) / 100
     : 0;
 
   return {
@@ -252,21 +212,13 @@ function calculateResult(attempt) {
   };
 }
 
-// -------------------------
 // بررسی زمان آزمون
-// -------------------------
-
 function canEnterExam(exam) {
-  if (exam.status !== "active") {
-    return false;
-  }
+  if (exam.status !== "active") return false;
 
   const now = Date.now();
 
-  if (
-    exam.start_at &&
-    now < new Date(exam.start_at).getTime()
-  ) {
+  if (exam.start_at && now < new Date(exam.start_at).getTime()) {
     return false;
   }
 
@@ -280,10 +232,7 @@ function canEnterExam(exam) {
   return true;
 }
 
-// -------------------------
 // پیدا کردن آزمون و شرکت‌کننده
-// -------------------------
-
 function getAttempt(req, res) {
   const attempt = attempts.get(req.params.id);
 
@@ -302,38 +251,23 @@ function publicQuestions(questions) {
   }));
 }
 
-// -------------------------
 // شروع دفترچه دوم
-// -------------------------
-
 function startSecondBooklet(attempt) {
-  if (attempt.currentBooklet === 2) {
-    return;
-  }
+  if (attempt.currentBooklet === 2) return;
 
   attempt.currentBooklet = 2;
-
   attempt.booklet2StartedAt = new Date().toISOString();
-
   attempt.booklet2Deadline = new Date(
     Date.now() + 25 * 60 * 1000
   ).toISOString();
 }
 
-// -------------------------
 // پایان آزمون
-// -------------------------
-
 function finalizeAttempt(attempt) {
-  if (attempt.submittedAt) {
-    return;
-  }
+  if (attempt.submittedAt) return;
 
   const exam = exams.get(attempt.examId);
-
-  if (!exam) {
-    return;
-  }
+  if (!exam) return;
 
   if (!attempt.booklet1Result) {
     attempt.booklet1Result = gradeBooklet(
@@ -354,20 +288,12 @@ function finalizeAttempt(attempt) {
   attempt.currentBooklet = 3;
 }
 
-// -------------------------
 // محاسبه رتبه
-// -------------------------
-
 function getRank(attempt) {
-  if (!attempt.result) {
-    return null;
-  }
+  if (!attempt.result) return null;
 
   const sameExam = [...attempts.values()]
-    .filter(item =>
-      item.examId === attempt.examId &&
-      item.result
-    );
+    .filter(item => item.examId === attempt.examId && item.result);
 
   sameExam.sort((a, b) => {
     if (b.result.score !== a.result.score) {
@@ -381,14 +307,9 @@ function getRank(attempt) {
     return new Date(a.submittedAt) - new Date(b.submittedAt);
   });
 
-  return sameExam.findIndex(
-    item => item.id === attempt.id
-  ) + 1;
+  return sameExam.findIndex(item => item.id === attempt.id) + 1;
 }
-
-// -------------------------
 // مسیر اصلی و وضعیت سرور
-// -------------------------
 
 app.get("/api/health", (req, res) => {
   res.json({
@@ -406,9 +327,7 @@ app.get("/admin.html", (req, res) => {
   res.sendFile(path.join(__dirname, "public", "admin.html"));
 });
 
-// -------------------------
 // نمایش آزمون‌های فعال برای دانش‌آموز
-// -------------------------
 
 app.get("/api/exams", (req, res) => {
   const availableExams = [...exams.values()]
@@ -428,9 +347,7 @@ app.get("/api/exams", (req, res) => {
   res.json(availableExams);
 });
 
-// -------------------------
 // ورود مدیر
-// -------------------------
 
 app.post("/api/admin/login", (req, res) => {
   const password = String(req.body.password || "");
@@ -469,11 +386,41 @@ app.post("/api/admin/logout", (req, res) => {
     });
   });
 });
-// -------------------------
-// ایجاد آزمون توسط مدیر
-// -------------------------
 
-app.post("/api/admin/exams", requireAdmin, (req, res) => {
+// ساخت آزمون عمومی و مدیر
+
+const publicCreateRequests = new Map();
+
+function limitPublicExamCreation(req, res, next) {
+  const now = Date.now();
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+
+  const recent = (publicCreateRequests.get(ip) || [])
+    .filter(timestamp => now - timestamp < 60 * 60 * 1000);
+
+  if (recent.length >= 3) {
+    return sendError(
+      res,
+      429,
+      "در هر ساعت حداکثر می‌توانی ۳ آزمون بسازی. کمی بعد دوباره تلاش کن."
+    );
+  }
+
+  if (exams.size >= 100) {
+    return sendError(
+      res,
+      503,
+      "ظرفیت موقت ساخت آزمون تکمیل شده است."
+    );
+  }
+
+  recent.push(now);
+  publicCreateRequests.set(ip, recent);
+
+  next();
+}
+
+function createExamHandler(req, res) {
   try {
     const title = String(req.body.title || "").trim();
     const description = String(req.body.description || "").trim();
@@ -535,11 +482,15 @@ app.post("/api/admin/exams", requireAdmin, (req, res) => {
   } catch (error) {
     sendError(res, 400, error.message);
   }
-});
+}
 
-// -------------------------
+// ساخت آزمون بدون ورود و رمز
+app.post("/api/exams", limitPublicExamCreation, createExamHandler);
+
+// مسیر ساخت آزمون مدیر هم حفظ می‌شود
+app.post("/api/admin/exams", requireAdmin, createExamHandler);
+
 // فهرست آزمون‌های پنل مدیریت
-// -------------------------
 
 app.get("/api/admin/exams", requireAdmin, (req, res) => {
   const result = [...exams.values()].map(exam => ({
@@ -557,9 +508,7 @@ app.get("/api/admin/exams", requireAdmin, (req, res) => {
   res.json(result);
 });
 
-// -------------------------
 // تغییر وضعیت آزمون
-// -------------------------
 
 app.patch(
   "/api/admin/exams/:id/status",
@@ -587,9 +536,7 @@ app.patch(
   }
 );
 
-// -------------------------
 // شروع آزمون توسط دانش‌آموز
-// -------------------------
 
 app.post("/api/exams/:id/start", (req, res) => {
   const exam = exams.get(req.params.id);
@@ -606,8 +553,8 @@ app.post("/api/exams/:id/start", (req, res) => {
     );
   }
 
-  const name = String(req.body.name || "").trim();
-  const family = String(req.body.family || "").trim();
+  const name = String(req.body.name || req.body.first_name || "").trim();
+  const family = String(req.body.family || req.body.last_name || req.body.surname || "").trim();
 
   if (
     !name ||
@@ -625,7 +572,6 @@ app.post("/api/exams/:id/start", (req, res) => {
   const normalizedName = normalizeName(name);
   const normalizedFamily = normalizeName(family);
 
-  // جلوگیری از شروع مجدد با همان نام و نام خانوادگی
   const previous = [...attempts.values()].find(item =>
     item.examId === exam.id &&
     item.normalizedName === normalizedName &&
@@ -657,23 +603,17 @@ app.post("/api/exams/:id/start", (req, res) => {
     family,
     normalizedName,
     normalizedFamily,
-
     currentBooklet: 1,
-
     booklet1Answers: {},
     booklet2Answers: {},
-
     booklet1StartedAt: now.toISOString(),
     booklet1Deadline: new Date(
       now.getTime() + 60 * 60 * 1000
     ).toISOString(),
-
     booklet2StartedAt: null,
     booklet2Deadline: null,
-
     booklet1Result: null,
     booklet2Result: null,
-
     result: null,
     submittedAt: null
   };
@@ -691,10 +631,8 @@ app.post("/api/exams/:id/start", (req, res) => {
 // -------------------------
 // دریافت دفترچه فعلی
 // -------------------------
-
 app.get("/api/attempts/:id/current", (req, res) => {
   const attempt = getAttempt(req, res);
-
   if (!attempt) return;
 
   if (attempt.submittedAt) {
@@ -702,12 +640,8 @@ app.get("/api/attempts/:id/current", (req, res) => {
   }
 
   const exam = exams.get(attempt.examId);
+  if (!exam) return sendError(res, 404, "اطلاعات آزمون پیدا نشد.");
 
-  if (!exam) {
-    return sendError(res, 404, "اطلاعات آزمون پیدا نشد.");
-  }
-
-  // اگر زمان دفترچه اول تمام شده باشد
   if (
     attempt.currentBooklet === 1 &&
     Date.now() >= new Date(attempt.booklet1Deadline).getTime()
@@ -716,17 +650,14 @@ app.get("/api/attempts/:id/current", (req, res) => {
       exam.booklet1,
       attempt.booklet1Answers
     );
-
     startSecondBooklet(attempt);
   }
 
-  // اگر زمان دفترچه دوم تمام شده باشد
   if (
     attempt.currentBooklet === 2 &&
     Date.now() >= new Date(attempt.booklet2Deadline).getTime()
   ) {
     finalizeAttempt(attempt);
-
     return sendError(
       res,
       409,
@@ -735,15 +666,10 @@ app.get("/api/attempts/:id/current", (req, res) => {
   }
 
   const isFirst = attempt.currentBooklet === 1;
-
-  const questions = isFirst
-    ? exam.booklet1
-    : exam.booklet2;
-
+  const questions = isFirst ? exam.booklet1 : exam.booklet2;
   const answers = isFirst
     ? attempt.booklet1Answers
     : attempt.booklet2Answers;
-
   const deadline = isFirst
     ? attempt.booklet1Deadline
     : attempt.booklet2Deadline;
@@ -761,10 +687,8 @@ app.get("/api/attempts/:id/current", (req, res) => {
 // -------------------------
 // ذخیره پاسخ‌ها
 // -------------------------
-
 app.put("/api/attempts/:id/answers", (req, res) => {
   const attempt = getAttempt(req, res);
-
   if (!attempt) return;
 
   if (attempt.submittedAt) {
@@ -772,13 +696,9 @@ app.put("/api/attempts/:id/answers", (req, res) => {
   }
 
   const exam = exams.get(attempt.examId);
-
-  if (!exam) {
-    return sendError(res, 404, "آزمون پیدا نشد.");
-  }
+  if (!exam) return sendError(res, 404, "آزمون پیدا نشد.");
 
   const isFirst = attempt.currentBooklet === 1;
-
   if (!isFirst && attempt.currentBooklet !== 2) {
     return sendError(res, 409, "دفترچه فعالی وجود ندارد.");
   }
@@ -791,10 +711,7 @@ app.put("/api/attempts/:id/answers", (req, res) => {
     return sendError(res, 409, "زمان این دفترچه به پایان رسیده است.");
   }
 
-  const questions = isFirst
-    ? exam.booklet1
-    : exam.booklet2;
-
+  const questions = isFirst ? exam.booklet1 : exam.booklet2;
   const incoming = req.body.answers;
 
   if (
@@ -845,10 +762,8 @@ app.put("/api/attempts/:id/answers", (req, res) => {
 // -------------------------
 // ثبت دفترچه اول
 // -------------------------
-
 app.post("/api/attempts/:id/booklet1/submit", (req, res) => {
   const attempt = getAttempt(req, res);
-
   if (!attempt) return;
 
   if (attempt.submittedAt) {
@@ -860,12 +775,8 @@ app.post("/api/attempts/:id/booklet1/submit", (req, res) => {
   }
 
   const exam = exams.get(attempt.examId);
+  if (!exam) return sendError(res, 404, "آزمون پیدا نشد.");
 
-  if (!exam) {
-    return sendError(res, 404, "آزمون پیدا نشد.");
-  }
-
-  // اگر هنوز زمان باقی است، آخرین پاسخ‌ها ذخیره شوند
   if (Date.now() < new Date(attempt.booklet1Deadline).getTime()) {
     const incoming = req.body.answers;
 
@@ -914,10 +825,8 @@ app.post("/api/attempts/:id/booklet1/submit", (req, res) => {
 // -------------------------
 // ثبت دفترچه دوم و پایان آزمون
 // -------------------------
-
 app.post("/api/attempts/:id/booklet2/submit", (req, res) => {
   const attempt = getAttempt(req, res);
-
   if (!attempt) return;
 
   if (attempt.submittedAt) {
@@ -929,10 +838,7 @@ app.post("/api/attempts/:id/booklet2/submit", (req, res) => {
   }
 
   const exam = exams.get(attempt.examId);
-
-  if (!exam) {
-    return sendError(res, 404, "آزمون پیدا نشد.");
-  }
+  if (!exam) return sendError(res, 404, "آزمون پیدا نشد.");
 
   if (Date.now() < new Date(attempt.booklet2Deadline).getTime()) {
     const incoming = req.body.answers;
@@ -982,10 +888,8 @@ app.post("/api/attempts/:id/booklet2/submit", (req, res) => {
 // -------------------------
 // مشاهده نتیجه شرکت‌کننده
 // -------------------------
-
 app.get("/api/attempts/:id/result", (req, res) => {
   const attempt = getAttempt(req, res);
-
   if (!attempt) return;
 
   if (!attempt.submittedAt || !attempt.result) {
@@ -1011,10 +915,8 @@ app.get("/api/attempts/:id/result", (req, res) => {
 });
 
 // -------------------------
+// نتایج پنل مدیریت
 // -------------------------
-// دریافت نتایج برای پنل مدیریت
-// -------------------------
-
 app.get("/api/admin/results", requireAdmin, (req, res) => {
   const rows = [...attempts.values()]
     .filter(attempt => attempt.submittedAt && attempt.result)
@@ -1051,7 +953,6 @@ app.get("/api/admin/results", requireAdmin, (req, res) => {
 // -------------------------
 // مدیریت خطاها
 // -------------------------
-
 app.use((req, res) => {
   sendError(res, 404, "مسیر موردنظر پیدا نشد.");
 });
@@ -1069,7 +970,6 @@ app.use((error, req, res, next) => {
 // -------------------------
 // راه‌اندازی سرور
 // -------------------------
-
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`Patogh Darsi running on port ${PORT}`);
   console.log("Storage mode: temporary memory storage");
