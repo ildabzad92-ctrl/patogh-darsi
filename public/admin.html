@@ -1,0 +1,366 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>پنل مدیریت | پاتوق درسی</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-icon">پ</div>
+    <div>
+      <h2>مدیریت پاتوق درسی</h2>
+      <small>سامانه آزمون آنلاین</small>
+    </div>
+  </div>
+  <a href="/" class="admin-link">صفحه اصلی</a>
+</header>
+
+<main class="container">
+
+  <section id="loginPanel" class="panel narrow">
+    <h1>ورود مدیر</h1>
+    <p class="muted">برای ورود، رمز مدیریت را وارد کنید.</p>
+    <form id="adminLogin">
+      <label for="adminPassword">رمز عبور</label>
+      <input id="adminPassword" type="password" required>
+      <button class="primary-btn">ورود به مدیریت</button>
+    </form>
+  </section>
+
+  <section id="dashboard" hidden>
+
+    <div class="page-heading">
+      <div>
+        <span class="eyebrow">مدیریت سامانه</span>
+        <h1>داشبورد مدیریت</h1>
+      </div>
+      <button id="logout" class="secondary-btn">خروج</button>
+    </div>
+
+    <section class="panel">
+      <h2>ایجاد آزمون جدید</h2>
+      <p class="muted">
+        سؤال‌ها را به شکل JSON وارد کنید. پاسخ صحیح هر سؤال
+        با شماره ۰ تا ۳ مشخص می‌شود.
+      </p>
+
+      <form id="createExam">
+        <label for="title">عنوان آزمون</label>
+        <input id="title" required maxlength="200">
+
+        <label for="description">توضیحات</label>
+        <textarea id="description"></textarea>
+
+        <label for="startAt">زمان شروع آزمون</label>
+        <input id="startAt" type="datetime-local">
+
+        <label for="entryDeadline">آخرین مهلت ورود</label>
+        <input id="entryDeadline" type="datetime-local">
+
+        <div class="feature-grid">
+          <div class="feature-card">
+            <h3>دفترچه اول</h3>
+            <strong>۶۰ دقیقه</strong>
+            <textarea id="booklet1" rows="9" required>[
+  {
+    "text": "نمونه سؤال دفترچه اول چیست؟",
+    "options": ["گزینه اول", "گزینه دوم", "گزینه سوم", "گزینه چهارم"],
+    "answer": 0
+  }
+]</textarea>
+          </div>
+
+          <div class="feature-card">
+            <h3>دفترچه دوم</h3>
+            <strong>۲۵ دقیقه</strong>
+            <textarea id="booklet2" rows="9" required>[
+  {
+    "text": "نمونه سؤال دفترچه دوم چیست؟",
+    "options": ["گزینه اول", "گزینه دوم", "گزینه سوم", "گزینه چهارم"],
+    "answer": 1
+  }
+]</textarea>
+          </div>
+        </div>
+
+        <button class="primary-btn">ایجاد آزمون</button>
+      </form>
+
+      <div id="createMessage" class="message"></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading">
+        <h2>آزمون‌ها</h2>
+        <button id="refreshExams" class="secondary-btn">به‌روزرسانی</button>
+      </div>
+      <div id="examsList">در حال دریافت اطلاعات...</div>
+    </section>
+
+    <section class="panel">
+      <div class="section-heading">
+        <h2>نتایج دانش‌آموزان</h2>
+        <button id="refreshResults" class="secondary-btn">به‌روزرسانی نتایج</button>
+      </div>
+      <div id="resultsList">برای مشاهده نتایج، به‌روزرسانی را بزنید.</div>
+      <button id="downloadCSV" class="secondary-btn">دانلود گزارش CSV</button>
+    </section>
+
+  </section>
+
+  <div id="message" class="message" role="status"></div>
+
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let resultsData = [];
+
+function message(text, success = false) {
+  $("message").textContent = text;
+  $("message").className = success
+    ? "message success"
+    : "message error";
+}
+
+async function api(url, options = {}) {
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    }
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "خطای سرور");
+  }
+
+  return data;
+}
+
+async function checkLogin() {
+  try {
+    await api("/api/admin/exams");
+    $("loginPanel").hidden = true;
+    $("dashboard").hidden = false;
+    loadExams();
+  } catch {
+    $("loginPanel").hidden = false;
+    $("dashboard").hidden = true;
+  }
+}
+
+$("adminLogin").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  try {
+    await api("/api/admin/login", {
+      method: "POST",
+      body: JSON.stringify({
+        password: $("adminPassword").value
+      })
+    });
+
+    $("adminPassword").value = "";
+    message("ورود موفق بود.", true);
+    checkLogin();
+  } catch (error) {
+    message(error.message);
+  }
+});
+
+$("logout").addEventListener("click", async () => {
+  try {
+    await api("/api/admin/logout", { method: "POST" });
+    location.reload();
+  } catch (error) {
+    message(error.message);
+  }
+});
+
+$("createExam").addEventListener("submit", async event => {
+  event.preventDefault();
+
+  try {
+    const booklet1 = JSON.parse($("booklet1").value);
+    const booklet2 = JSON.parse($("booklet2").value);
+
+    const exam = {
+      title: $("title").value,
+      description: $("description").value,
+      start_at: $("startAt").value
+        ? new Date($("startAt").value).toISOString()
+        : null,
+      entry_deadline: $("entryDeadline").value
+        ? new Date($("entryDeadline").value).toISOString()
+        : null,
+      booklet1: { questions: booklet1 },
+      booklet2: { questions: booklet2 }
+    };
+
+    await api("/api/admin/exams", {
+      method: "POST",
+      body: JSON.stringify(exam)
+    });
+
+    $("createMessage").textContent = "آزمون با موفقیت ایجاد شد.";
+    $("createMessage").className = "message success";
+    $("createExam").reset();
+    loadExams();
+
+  } catch (error) {
+    $("createMessage").textContent =
+      error instanceof SyntaxError
+        ? "ساختار JSON سؤال‌ها اشتباه است."
+        : error.message;
+
+    $("createMessage").className = "message error";
+  }
+});
+
+async function loadExams() {
+  try {
+    const exams = await api("/api/admin/exams");
+
+    if (!exams.length) {
+      $("examsList").textContent = "هنوز آزمونی ایجاد نشده است.";
+      return;
+    }
+
+    $("examsList").replaceChildren();
+
+    exams.forEach(exam => {
+      const card = document.createElement("article");
+      card.className = "exam-card";
+
+      const heading = document.createElement("h3");
+      heading.textContent = exam.title;
+
+      const info = document.createElement("p");
+      info.textContent =
+        `وضعیت: ${exam.status} | دفترچه اول: ۶۰ دقیقه | دفترچه دوم: ۲۵ دقیقه`;
+
+      const select = document.createElement("select");
+      ["active", "inactive", "cancelled"].forEach(status => {
+        const option = document.createElement("option");
+        option.value = status;
+        option.textContent = {
+          active: "فعال",
+          inactive: "غیرفعال",
+          cancelled: "لغو شده"
+        }[status];
+        select.appendChild(option);
+      });
+      select.value = exam.status;
+
+      const save = document.createElement("button");
+      save.className = "secondary-btn";
+      save.textContent = "ثبت وضعیت";
+
+      save.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/exams/${exam.id}/status`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: select.value })
+          });
+          message("وضعیت آزمون تغییر کرد.", true);
+          loadExams();
+        } catch (error) {
+          message(error.message);
+        }
+      });
+
+      card.append(heading, info, select, save);
+      $("examsList").appendChild(card);
+    });
+  } catch (error) {
+    $("examsList").textContent = error.message;
+  }
+}
+
+async function loadResults() {
+  try {
+    resultsData = await api("/api/admin/results");
+
+    const container = $("resultsList");
+    container.replaceChildren();
+
+    if (!resultsData.length) {
+      container.textContent = "هنوز نتیجه‌ای ثبت نشده است.";
+      return;
+    }
+
+    resultsData.forEach(row => {
+      const item = document.createElement("article");
+      item.className = "exam-card";
+
+      const name = document.createElement("h3");
+      name.textContent = `${row.name} ${row.family}`;
+
+      const details = document.createElement("p");
+      details.textContent =
+        `آزمون: ${row.title} | رتبه: ${row.rank} | ` +
+        `دفترچه اول: ${row.booklet1_result?.correct ?? "-"} پاسخ صحیح | ` +
+        `دفترچه دوم: ${row.booklet2_result?.correct ?? "-"} پاسخ صحیح`;
+
+      item.append(name, details);
+      container.appendChild(item);
+    });
+  } catch (error) {
+    message(error.message);
+  }
+}
+
+function csvCell(value) {
+  return '"' + String(value ?? "").replace(/"/g, '""') + '"';
+}
+
+$("downloadCSV").addEventListener("click", () => {
+  if (!resultsData.length) {
+    return message("هنوز نتیجه‌ای برای دانلود وجود ندارد.");
+  }
+
+  const rows = [
+    ["آزمون", "نام", "نام خانوادگی", "نام کاربری", "رتبه",
+     "صحیح دفترچه اول", "صحیح دفترچه دوم", "زمان تحویل"],
+    ...resultsData.map(row => [
+      row.title,
+      row.name,
+      row.family,
+      row.username,
+      row.rank,
+      row.booklet1_result?.correct ?? 0,
+      row.booklet2_result?.correct ?? 0,
+      row.submitted_at
+    ])
+  ];
+
+  const csv = "\uFEFF" +
+    rows.map(row => row.map(csvCell).join(",")).join("\n");
+
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "patogh-darsi-results.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+});
+
+$("refreshExams").addEventListener("click", loadExams);
+$("refreshResults").addEventListener("click", loadResults);
+
+checkLogin();
+</script>
+
+</body>
+</html>
