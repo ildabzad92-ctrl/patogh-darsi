@@ -66,7 +66,7 @@ async function api(url, options = {}) {
     }
   });
 
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     throw new Error(data.error || "خطای ارتباط با سرور");
@@ -76,8 +76,7 @@ async function api(url, options = {}) {
 }
 
 async function loadProfile() {
-  const data = await api("/api/student/me");
-  const student = data.student || data;
+  const student = await api("/api/student/me");
 
   $("studentName").textContent =
     [student.name, student.family].filter(Boolean).join(" ") ||
@@ -106,28 +105,31 @@ async function loadExams() {
     description.textContent = exam.description || "بدون توضیحات";
 
     const duration = document.createElement("p");
-    duration.textContent = "مدت آزمون: دفترچه اول ۶۰ دقیقه، دفترچه دوم ۲۵ دقیقه";
-
-    const status = document.createElement("p");
-    status.textContent = `وضعیت: ${exam.status}`;
+    duration.textContent =
+      `مدت آزمون: دفترچه اول ${exam.booklet1_duration || 60} دقیقه، دفترچه دوم ${exam.booklet2_duration || 25} دقیقه`;
 
     const startButton = document.createElement("button");
     startButton.className = "primary-btn";
     startButton.textContent = "ورود به آزمون";
 
     startButton.addEventListener("click", async () => {
+      startButton.disabled = true;
+
       try {
         const result = await api(`/api/exams/${exam.id}/start`, {
           method: "POST"
         });
 
-        location.href = `/exam.html?attempt=${encodeURIComponent(result.attemptId)}`;
+        location.href =
+          `/exam.html?attempt=${encodeURIComponent(result.attemptId)}`;
+
       } catch (error) {
         showMessage(error.message);
+        startButton.disabled = false;
       }
     });
 
-    card.append(title, description, duration, status, startButton);
+    card.append(title, description, duration, startButton);
     container.appendChild(card);
   });
 }
@@ -147,34 +149,53 @@ async function loadResults() {
     card.className = "exam-card";
 
     const title = document.createElement("h3");
-    title.textContent = result.title || "آزمون";
+    title.textContent = result.examTitle || "آزمون";
 
     const score = document.createElement("p");
     score.textContent =
-      `امتیاز کل: ${result.total_score ?? "-"} | رتبه: ${result.rank ?? "-"}`;
+      `نمره نهایی: ${result.score ?? "-"} از ۲۰`;
+
+    const correct = document.createElement("p");
+    correct.textContent =
+      `پاسخ‌های صحیح: ${result.totalCorrect ?? 0} از ${result.totalQuestions ?? 0}`;
+
+    const wrong = document.createElement("p");
+    wrong.textContent =
+      `غلط: ${result.totalWrong ?? 0} | بی‌پاسخ: ${result.totalUnanswered ?? 0}`;
 
     const first = document.createElement("p");
     first.textContent =
-      `دفترچه اول: ${result.booklet1_result?.correct ?? "-"} پاسخ صحیح`;
+      `دفترچه اول: ${result.booklet1Result?.correct ?? "-"} پاسخ صحیح`;
 
     const second = document.createElement("p");
     second.textContent =
-      `دفترچه دوم: ${result.booklet2_result?.correct ?? "-"} پاسخ صحیح`;
+      `دفترچه دوم: ${result.booklet2Result?.correct ?? "-"} پاسخ صحیح`;
 
-    card.append(title, score, first, second);
+    const submitted = document.createElement("p");
+    submitted.textContent = result.submittedAt
+      ? `زمان تحویل: ${new Date(result.submittedAt).toLocaleString("fa-IR")}`
+      : "";
+
+    card.append(title, score, correct, wrong, first, second, submitted);
     container.appendChild(card);
   });
 }
 
 async function refreshAll() {
+  $("refresh").disabled = true;
+
   try {
     await Promise.all([
       loadProfile(),
       loadExams(),
       loadResults()
     ]);
+
+    showMessage("اطلاعات به‌روزرسانی شد.", true);
   } catch (error) {
     showMessage(error.message);
+  } finally {
+    $("refresh").disabled = false;
   }
 }
 
