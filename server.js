@@ -1,4 +1,6 @@
 
+"use strict";
+
 require("dotenv").config();
 
 const express = require("express");
@@ -10,7 +12,7 @@ const helmet = require("helmet");
 const path = require("path");
 
 const app = express();
-const PORT = process.env.PORT || 10000;
+const PORT = Number(process.env.PORT) || 10000;
 
 const REQUIRED_ENV = [
   "DATABASE_URL",
@@ -19,29 +21,57 @@ const REQUIRED_ENV = [
 ];
 
 for (const key of REQUIRED_ENV) {
-  if (!process.env[key]) {
+  if (!process.env[key] || !String(process.env[key]).trim()) {
     throw new Error(`متغیر محیطی ${key} تنظیم نشده است.`);
   }
+}
+
+if (process.env.SESSION_SECRET.length < 32) {
+  throw new Error("SESSION_SECRET باید حداقل ۳۲ کاراکتر باشد.");
 }
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
   ssl: process.env.DATABASE_URL.includes("localhost")
     ? false
-    : { rejectUnauthorized: false }
+    : { rejectUnauthorized: false },
+  max: 10,
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000
+});
+
+pool.on("error", error => {
+  console.error("Unexpected PostgreSQL pool error:", error);
 });
 
 const BOOKLET1_MINUTES = 60;
 const BOOKLET2_MINUTES = 25;
+
+const ALLOWED_STATUSES = [
+  "active",
+  "inactive",
+  "cancelled"
+];
+
+// Render در حالت production پشت پراکسی قرار دارد.
+if (process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1);
+}
+
+app.disable("x-powered-by");
 
 app.use(helmet({
   contentSecurityPolicy: false
 }));
 
 app.use(express.json({ limit: "2mb" }));
-app.use(express.urlencoded({ extended: true }));
+app.use(express.urlencoded({
+  extended: true,
+  limit: "2mb"
+}));
 
 app.use(session({
+  name: "patogh.sid",
   store: new PgSession({
     pool,
     tableName: "user_sessions",
@@ -60,6 +90,10 @@ app.use(session({
 
 app.use(express.static(path.join(__dirname, "public")));
 
+// -------------------------
+// ابزارهای عمومی
+// -------------------------
+
 function asyncRoute(fn) {
   return (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
@@ -67,7 +101,7 @@ function asyncRoute(fn) {
 }
 
 function requireAdmin(req, res, next) {
-  if (!req.session.isAdmin) {
+  if (!req.session || req.session.isAdmin !== true) {
     return res.status(401).json({
       error: "ابتدا وارد پنل مدیریت شوید."
     });
@@ -77,7 +111,7 @@ function requireAdmin(req, res, next) {
 }
 
 function requireStudent(req, res, next) {
-  if (!req.session.studentId) {
+  if (!req.session || !req.session.studentId) {
     return res.status(401).json({
       error: "ابتدا وارد حساب کاربری شوید."
     });
@@ -94,6 +128,11 @@ function makeDeadline(minutes) {
   return new Date(Date.now() + minutes * 60 * 1000);
 }
 
+function isExpired(deadline) {
+  return !deadline ||
+    new Date(deadline).getTime() <= Date.now();
+}
+
 function cleanQuestion(question) {
   return {
     text: question.text,
@@ -102,10 +141,14 @@ function cleanQuestion(question) {
 }
 
 function getQuestions(booklet) {
-  if (Array.isArray(booklet)) return booklet;
+  if (Array.isArray(booklet)) {
+    return booklet;
+  }
+
   if (booklet && Array.isArray(booklet.questions)) {
     return booklet.questions;
   }
+
   return [];
 }
 
@@ -114,13 +157,19 @@ function validBooklet(booklet) {
 
   return Boolean(
     questions.length > 0 &&
+    questions.length <= 100 &&
     questions.every(question =>
       question &&
       typeof question.text === "string" &&
       question.text.trim().length > 0 &&
+      question.text.length <= 2000 &&
       Array.isArray(question.options) &&
       question.options.length === 4 &&
-      question.options.every(option => typeof option === "string") &&
+      question.options.every(option =>
+        typeof option === "string" &&
+        option.trim().length > 0 &&
+        option.length <= 1000
+      ) &&
       Number.isInteger(question.answer) &&
       question.answer >= 0 &&
       question.answer <= 3
@@ -138,7 +187,9 @@ function validateAnswers(answers, questions) {
   }
 
   for (const [key, value] of Object.entries(answers)) {
-    if (!/^\d+$/.test(key)) return false;
+    if (!/^\d+$/.test(key)) {
+      return false;
+    }
 
     const index = Number(key);
     const selected = Number(value);
@@ -157,6 +208,24 @@ function validateAnswers(answers, questions) {
 
   return true;
 }
+
+function parseOptionalDate(value) {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    throw new Error("تاریخ واردشده معتبر نیست.");
+  }
+
+  return date;
+}
+
+// -------------------------
+// محاسبه نمره و نتیجه
+// -------------------------
 
 function gradeBooklet(booklet, answers = {}) {
   const questions = getQuestions(booklet);
@@ -234,7 +303,35 @@ function calculateFinalResult(
 }
 
 // -------------------------
-// ساخت پایگاه داده
+// مدیریت نشست‌ها
+// -------------------------
+
+function regenerateAndSaveSession(req, values) {
+  return new Promise((resolve, reject) => {
+    req.session.regenerate(error => {
+      if (error) return reject(error);
+
+      Object.assign(req.session, values);
+
+      req.session.save(saveError => {
+        if (saveError) return reject(saveError);
+        resolve();
+      });
+    });
+  });
+}
+
+function destroySession(req) {
+  return new Promise((resolve, reject) => {
+    req.session.destroy(error => {
+      if (error) return reject(error);
+      resolve();
+    });
+  });
+}
+
+// -------------------------
+// ساخت و به‌روزرسانی پایگاه داده
 // -------------------------
 
 async function initializeDatabase() {
@@ -286,11 +383,40 @@ async function initializeDatabase() {
       expire TIMESTAMP(6) NOT NULL
     );
 
+    ALTER TABLE exams
+      ADD COLUMN IF NOT EXISTS description TEXT DEFAULT '',
+      ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'inactive',
+      ADD COLUMN IF NOT EXISTS start_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS entry_deadline TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS booklet1_duration INTEGER NOT NULL DEFAULT 60,
+      ADD COLUMN IF NOT EXISTS booklet2_duration INTEGER NOT NULL DEFAULT 25;
+
+    ALTER TABLE exam_attempts
+      ADD COLUMN IF NOT EXISTS current_booklet INTEGER NOT NULL DEFAULT 1,
+      ADD COLUMN IF NOT EXISTS booklet1_started_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS booklet1_deadline TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS booklet1_answers JSONB NOT NULL DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS booklet1_result JSONB,
+      ADD COLUMN IF NOT EXISTS booklet2_started_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS booklet2_deadline TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS booklet2_answers JSONB NOT NULL DEFAULT '{}',
+      ADD COLUMN IF NOT EXISTS booklet2_result JSONB,
+      ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ;
+
     CREATE INDEX IF NOT EXISTS attempts_exam_idx
       ON exam_attempts(exam_id);
 
     CREATE INDEX IF NOT EXISTS attempts_student_idx
       ON exam_attempts(student_id);
+
+    CREATE INDEX IF NOT EXISTS attempts_submitted_idx
+      ON exam_attempts(submitted_at);
+
+    CREATE INDEX IF NOT EXISTS exams_status_idx
+      ON exams(status);
+
+    CREATE UNIQUE INDEX IF NOT EXISTS students_username_idx
+      ON students(username);
   `);
 
   console.log("Database initialized.");
@@ -312,35 +438,21 @@ app.post("/api/admin/login", asyncRoute(async (req, res) => {
     });
   }
 
-  req.session.regenerate(error => {
-    if (error) {
-      return res.status(500).json({
-        error: "خطا در ایجاد نشست مدیریت."
-      });
-    }
-
-    req.session.isAdmin = true;
-
-    req.session.save(saveError => {
-      if (saveError) {
-        return res.status(500).json({
-          error: "ذخیره نشست انجام نشد."
-        });
-      }
-
-      res.json({ success: true });
-    });
+  await regenerateAndSaveSession(req, {
+    isAdmin: true
   });
+
+  res.json({ success: true });
 }));
 
-app.post("/api/admin/logout", requireAdmin, (req, res) => {
-  req.session.destroy(() => {
-    res.json({ success: true });
-  });
-});
+app.post("/api/admin/logout", requireAdmin, asyncRoute(async (req, res) => {
+  await destroySession(req);
+  res.clearCookie("patogh.sid");
+  res.json({ success: true });
+}));
 
 // -------------------------
-// ثبت نام دانش آموز
+// ثبت‌نام دانش‌آموز
 // -------------------------
 
 app.post("/api/student/register", asyncRoute(async (req, res) => {
@@ -364,9 +476,20 @@ app.post("/api/student/register", asyncRoute(async (req, res) => {
     });
   }
 
-  if (password.length < 8) {
+  if (
+    password.length < 8 ||
+    Buffer.byteLength(password, "utf8") > 72
+  ) {
     return res.status(400).json({
-      error: "رمز عبور باید حداقل ۸ کاراکتر باشد."
+      error: "رمز عبور باید حداقل ۸ و حداکثر ۷۲ بایت باشد."
+    });
+  }
+
+  const normalizedUsername = username.trim().toLowerCase();
+
+  if (!/^[a-zA-Z0-9_.-]+$/.test(normalizedUsername)) {
+    return res.status(400).json({
+      error: "نام کاربری فقط می‌تواند شامل حروف انگلیسی، عدد و . _ - باشد."
     });
   }
 
@@ -380,25 +503,20 @@ app.post("/api/student/register", asyncRoute(async (req, res) => {
       [
         name.trim(),
         family.trim(),
-        username.trim().toLowerCase(),
+        normalizedUsername,
         hash
       ]
     );
 
-    req.session.studentId = result.rows[0].id;
-
-    req.session.save(error => {
-      if (error) {
-        return res.status(500).json({
-          error: "ذخیره ورود انجام نشد."
-        });
-      }
-
-      res.json({
-        success: true,
-        student: result.rows[0]
-      });
+    await regenerateAndSaveSession(req, {
+      studentId: result.rows[0].id
     });
+
+    res.json({
+      success: true,
+      student: result.rows[0]
+    });
+
   } catch (error) {
     if (error.code === "23505") {
       return res.status(409).json({
@@ -411,7 +529,7 @@ app.post("/api/student/register", asyncRoute(async (req, res) => {
 }));
 
 // -------------------------
-// ورود دانش آموز
+// ورود دانش‌آموز
 // -------------------------
 
 app.post("/api/student/login", asyncRoute(async (req, res) => {
@@ -422,7 +540,9 @@ app.post("/api/student/login", asyncRoute(async (req, res) => {
   const password = String(req.body.password || "");
 
   const result = await pool.query(
-    "SELECT * FROM students WHERE username=$1",
+    `SELECT id, name, family, username, password_hash
+     FROM students
+     WHERE username=$1`,
     [username]
   );
 
@@ -438,31 +558,20 @@ app.post("/api/student/login", asyncRoute(async (req, res) => {
     });
   }
 
-  req.session.regenerate(error => {
-    if (error) {
-      return res.status(500).json({
-        error: "خطا در ایجاد نشست."
-      });
+  const student = result.rows[0];
+
+  await regenerateAndSaveSession(req, {
+    studentId: student.id
+  });
+
+  res.json({
+    success: true,
+    student: {
+      id: student.id,
+      name: student.name,
+      family: student.family,
+      username: student.username
     }
-
-    req.session.studentId = result.rows[0].id;
-
-    req.session.save(saveError => {
-      if (saveError) {
-        return res.status(500).json({
-          error: "ذخیره ورود انجام نشد."
-        });
-      }
-
-      res.json({
-        success: true,
-        student: {
-          id: result.rows[0].id,
-          name: result.rows[0].name,
-          family: result.rows[0].family
-        }
-      });
-    });
   });
 }));
 
@@ -483,14 +592,14 @@ app.get("/api/student/me", requireStudent, asyncRoute(async (req, res) => {
   res.json(result.rows[0]);
 }));
 
-app.post("/api/student/logout", requireStudent, (req, res) => {
-  req.session.destroy(() => {
-    res.json({ success: true });
-  });
-});
+app.post("/api/student/logout", requireStudent, asyncRoute(async (req, res) => {
+  await destroySession(req);
+  res.clearCookie("patogh.sid");
+  res.json({ success: true });
+}));
 
 // -------------------------
-// مدیریت آزمون‌ها
+// ایجاد و مدیریت آزمون‌ها
 // -------------------------
 
 app.post("/api/admin/exams", requireAdmin, asyncRoute(async (req, res) => {
@@ -506,11 +615,34 @@ app.post("/api/admin/exams", requireAdmin, asyncRoute(async (req, res) => {
   if (
     typeof title !== "string" ||
     !title.trim() ||
+    title.trim().length > 200 ||
     !validBooklet(booklet1) ||
     !validBooklet(booklet2)
   ) {
     return res.status(400).json({
       error: "عنوان و سؤالات معتبر هر دو دفترچه الزامی است."
+    });
+  }
+
+  let startAt;
+  let entryDeadline;
+
+  try {
+    startAt = parseOptionalDate(start_at);
+    entryDeadline = parseOptionalDate(entry_deadline);
+  } catch (error) {
+    return res.status(400).json({
+      error: error.message
+    });
+  }
+
+  if (
+    startAt &&
+    entryDeadline &&
+    entryDeadline < startAt
+  ) {
+    return res.status(400).json({
+      error: "مهلت ورود نمی‌تواند قبل از زمان شروع آزمون باشد."
     });
   }
 
@@ -526,12 +658,15 @@ app.post("/api/admin/exams", requireAdmin, asyncRoute(async (req, res) => {
       booklet2_duration
     )
     VALUES($1, $2, $3, $4, $5, $6, $7, $8)
-    RETURNING id, title, status, booklet1_duration, booklet2_duration`,
+    RETURNING
+      id, title, description, status,
+      start_at, entry_deadline,
+      booklet1_duration, booklet2_duration`,
     [
       title.trim(),
-      description || "",
-      start_at || null,
-      entry_deadline || null,
+      typeof description === "string" ? description.slice(0, 5000) : "",
+      startAt,
+      entryDeadline,
       JSON.stringify(booklet1),
       JSON.stringify(booklet2),
       BOOKLET1_MINUTES,
@@ -568,7 +703,7 @@ app.patch("/api/admin/exams/:id/status", requireAdmin, asyncRoute(async (req, re
 
   const status = req.body.status;
 
-  if (!["active", "inactive", "cancelled"].includes(status)) {
+  if (!ALLOWED_STATUSES.includes(status)) {
     return res.status(400).json({
       error: "وضعیت آزمون معتبر نیست."
     });
@@ -601,12 +736,12 @@ app.patch("/api/admin/exams/:id/status", requireAdmin, asyncRoute(async (req, re
 app.get("/api/exams", requireStudent, asyncRoute(async (req, res) => {
   const result = await pool.query(
     `SELECT
-      id, title, description,
+      id, title, description, status,
       start_at, entry_deadline,
       booklet1_duration, booklet2_duration
      FROM exams
      WHERE status='active'
-     ORDER BY start_at NULLS FIRST`
+     ORDER BY start_at NULLS FIRST, created_at DESC`
   );
 
   res.json(result.rows);
@@ -699,14 +834,21 @@ app.post("/api/exams/:id/start", requireStudent, asyncRoute(async (req, res) => 
       currentBooklet: 1,
       deadline: inserted.rows[0].booklet1_deadline
     });
+
   } catch (error) {
     if (error.code === "23505") {
       const existingAttempt = await pool.query(
-        `SELECT id, current_booklet
+        `SELECT id, current_booklet, submitted_at
          FROM exam_attempts
          WHERE exam_id=$1 AND student_id=$2`,
         [exam.id, req.session.studentId]
       );
+
+      if (!existingAttempt.rowCount || existingAttempt.rows[0].submitted_at) {
+        return res.status(409).json({
+          error: "برای این آزمون قبلاً تلاش ثبت شده است."
+        });
+      }
 
       return res.json({
         attemptId: existingAttempt.rows[0].id,
@@ -718,13 +860,63 @@ app.post("/api/exams/:id/start", requireStudent, asyncRoute(async (req, res) => 
   }
 }));
 
- 
+// -------------------------
+// ادامه در بخش دوم
+// -------------------------
+
 // -------------------------
 // نهایی‌سازی آزمون
 // -------------------------
 
-async function finalizeAttempt(client, attempt) {
-  if (attempt.submitted_at) return;
+async function finalizeAttempt(client, attempt, booklet2AnswersOverride) {
+  if (attempt.submitted_at) {
+    return;
+  }
+
+  const answers1 = attempt.booklet1_answers || {};
+
+  const answers2 = booklet2AnswersOverride !== undefined
+    ? booklet2AnswersOverride
+    : (attempt.booklet2_answers || {});
+
+  const result1 = attempt.booklet1_result ||
+    gradeBooklet(attempt.booklet1, answers1);
+
+  const result2 = gradeBooklet(
+    attempt.booklet2,
+    answers2
+  );
+
+  await client.query(
+    `UPDATE exam_attempts
+     SET booklet1_result=$1,
+         booklet2_answers=$2,
+         booklet2_result=$3,
+         submitted_at=NOW()
+     WHERE id=$4
+       AND submitted_at IS NULL`,
+    [
+      JSON.stringify(result1),
+      JSON.stringify(answers2),
+      JSON.stringify(result2),
+      attempt.id
+    ]
+  );
+
+  attempt.booklet1_result = result1;
+  attempt.booklet2_answers = answers2;
+  attempt.booklet2_result = result2;
+  attempt.submitted_at = new Date();
+}
+
+// -------------------------
+// انتقال به دفترچه دوم
+// -------------------------
+
+async function moveToBooklet2(client, attempt) {
+  if (Number(attempt.current_booklet) !== 1) {
+    return;
+  }
 
   const result1 = attempt.booklet1_result ||
     gradeBooklet(
@@ -732,23 +924,31 @@ async function finalizeAttempt(client, attempt) {
       attempt.booklet1_answers || {}
     );
 
-  const result2 = gradeBooklet(
-    attempt.booklet2,
-    attempt.booklet2_answers || {}
+  const deadline2 = makeDeadline(
+    Number(attempt.booklet2_duration || BOOKLET2_MINUTES)
   );
 
   await client.query(
     `UPDATE exam_attempts
      SET booklet1_result=$1,
-         booklet2_result=$2,
-         submitted_at=NOW()
-     WHERE id=$3 AND submitted_at IS NULL`,
+         current_booklet=2,
+         booklet2_started_at=NOW(),
+         booklet2_deadline=$2
+     WHERE id=$3
+       AND submitted_at IS NULL`,
     [
       JSON.stringify(result1),
-      JSON.stringify(result2),
+      deadline2,
       attempt.id
     ]
   );
+
+  // به‌روزرسانی نسخه محلی اطلاعات آزمون
+  attempt.booklet1_result = result1;
+  attempt.current_booklet = 2;
+  attempt.booklet2_started_at = new Date();
+  attempt.booklet2_deadline = deadline2;
+  attempt.booklet2_answers = {};
 }
 
 // -------------------------
@@ -777,13 +977,15 @@ app.get("/api/attempts/:id/current", requireStudent, asyncRoute(async (req, res)
         e.booklet2_duration
        FROM exam_attempts a
        JOIN exams e ON e.id=a.exam_id
-       WHERE a.id=$1 AND a.student_id=$2
+       WHERE a.id=$1
+         AND a.student_id=$2
        FOR UPDATE`,
       [req.params.id, req.session.studentId]
     );
 
     if (!result.rowCount) {
       await client.query("ROLLBACK");
+
       return res.status(404).json({
         error: "آزمون پیدا نشد."
       });
@@ -793,78 +995,53 @@ app.get("/api/attempts/:id/current", requireStudent, asyncRoute(async (req, res)
 
     if (attempt.submitted_at) {
       await client.query("ROLLBACK");
-      return res.status(409).json({
-        error: "آزمون قبلاً تحویل شده است."
-      });
-    }
-
-    let booklet = Number(attempt.current_booklet);
-    let deadline = booklet === 1
-      ? attempt.booklet1_deadline
-      : attempt.booklet2_deadline;
-
-    let answers = booklet === 1
-      ? attempt.booklet1_answers
-      : attempt.booklet2_answers;
-
-    if (
-      booklet === 1 &&
-      deadline &&
-      new Date(deadline).getTime() <= Date.now()
-    ) {
-      const result1 = gradeBooklet(
-        attempt.booklet1,
-        attempt.booklet1_answers || {}
-      );
-
-      deadline = makeDeadline(
-        Number(attempt.booklet2_duration || BOOKLET2_MINUTES)
-      );
-
-      await client.query(
-        `UPDATE exam_attempts
-         SET booklet1_result=$1,
-             current_booklet=2,
-             booklet2_started_at=NOW(),
-             booklet2_deadline=$2
-         WHERE id=$3`,
-        [
-          JSON.stringify(result1),
-          deadline,
-          attempt.id
-        ]
-      );
-
-      booklet = 2;
-      answers = {};
-    }
-
-    if (
-      booklet === 2 &&
-      deadline &&
-      new Date(deadline).getTime() <= Date.now()
-    ) {
-      await finalizeAttempt(client, attempt);
-      await client.query("COMMIT");
 
       return res.status(409).json({
-        error: "زمان آزمون به پایان رسیده است. آزمون ثبت شد.",
+        error: "آزمون قبلاً تحویل شده است.",
         completed: true
       });
     }
 
-    if (!deadline) {
+    let booklet = Number(attempt.current_booklet);
+
+    if (booklet === 1 && isExpired(attempt.booklet1_deadline)) {
+      await moveToBooklet2(client, attempt);
+      booklet = 2;
+    }
+
+    if (booklet === 2 && isExpired(attempt.booklet2_deadline)) {
+      await finalizeAttempt(client, attempt);
+      await client.query("COMMIT");
+
+      return res.status(409).json({
+        error: "زمان آزمون به پایان رسیده است. نتیجه ثبت شد.",
+        completed: true
+      });
+    }
+
+    const deadline = booklet === 1
+      ? attempt.booklet1_deadline
+      : attempt.booklet2_deadline;
+
+    const answers = booklet === 1
+      ? attempt.booklet1_answers
+      : attempt.booklet2_answers;
+
+    const questions = getQuestions(
+      booklet === 1
+        ? attempt.booklet1
+        : attempt.booklet2
+    );
+
+    if (!deadline || !questions.length) {
       await client.query("ROLLBACK");
-      return res.status(400).json({
-        error: "زمان دفترچه مشخص نیست."
+
+      return res.status(500).json({
+        error: "اطلاعات دفترچه یا زمان آزمون ناقص است."
       });
     }
 
     await client.query("COMMIT");
-
-    const questions = getQuestions(
-      booklet === 1 ? attempt.booklet1 : attempt.booklet2
-    );
 
     res.json({
       attemptId: attempt.id,
@@ -908,16 +1085,19 @@ app.put("/api/attempts/:id/answers", requireStudent, asyncRoute(async (req, res)
       `SELECT
         a.*,
         e.booklet1,
-        e.booklet2
+        e.booklet2,
+        e.booklet2_duration
        FROM exam_attempts a
        JOIN exams e ON e.id=a.exam_id
-       WHERE a.id=$1 AND a.student_id=$2
+       WHERE a.id=$1
+         AND a.student_id=$2
        FOR UPDATE`,
       [req.params.id, req.session.studentId]
     );
 
     if (!result.rowCount) {
       await client.query("ROLLBACK");
+
       return res.status(404).json({
         error: "آزمون پیدا نشد."
       });
@@ -927,29 +1107,44 @@ app.put("/api/attempts/:id/answers", requireStudent, asyncRoute(async (req, res)
 
     if (attempt.submitted_at) {
       await client.query("ROLLBACK");
+
       return res.status(409).json({
         error: "آزمون تحویل شده است."
       });
     }
 
     const booklet = Number(attempt.current_booklet);
-    const questions = getQuestions(
-      booklet === 1 ? attempt.booklet1 : attempt.booklet2
-    );
 
     const deadline = booklet === 1
       ? attempt.booklet1_deadline
       : attempt.booklet2_deadline;
 
-    if (!deadline || new Date(deadline).getTime() <= Date.now()) {
-      await client.query("ROLLBACK");
-      return res.status(403).json({
-        error: "زمان ذخیره پاسخ‌ها به پایان رسیده است."
+    if (isExpired(deadline)) {
+      if (booklet === 1) {
+        await moveToBooklet2(client, attempt);
+      } else {
+        await finalizeAttempt(client, attempt);
+      }
+
+      await client.query("COMMIT");
+
+      return res.status(409).json({
+        error: booklet === 1
+          ? "زمان دفترچه اول تمام شده است. دفترچه دوم آغاز شد."
+          : "زمان دفترچه دوم تمام شده و آزمون ثبت شد.",
+        completed: booklet === 2
       });
     }
 
+    const questions = getQuestions(
+      booklet === 1
+        ? attempt.booklet1
+        : attempt.booklet2
+    );
+
     if (!validateAnswers(answers, questions)) {
       await client.query("ROLLBACK");
+
       return res.status(400).json({
         error: "ساختار پاسخ‌ها معتبر نیست."
       });
@@ -962,7 +1157,8 @@ app.put("/api/attempts/:id/answers", requireStudent, asyncRoute(async (req, res)
     await client.query(
       `UPDATE exam_attempts
        SET ${column}=$1
-       WHERE id=$2`,
+       WHERE id=$2
+         AND submitted_at IS NULL`,
       [JSON.stringify(answers), attempt.id]
     );
 
@@ -1005,13 +1201,15 @@ app.post("/api/attempts/:id/booklet1/submit", requireStudent, asyncRoute(async (
         e.booklet2_duration
        FROM exam_attempts a
        JOIN exams e ON e.id=a.exam_id
-       WHERE a.id=$1 AND a.student_id=$2
+       WHERE a.id=$1
+         AND a.student_id=$2
        FOR UPDATE`,
       [req.params.id, req.session.studentId]
     );
 
     if (!result.rowCount) {
       await client.query("ROLLBACK");
+
       return res.status(404).json({
         error: "آزمون پیدا نشد."
       });
@@ -1021,6 +1219,7 @@ app.post("/api/attempts/:id/booklet1/submit", requireStudent, asyncRoute(async (
 
     if (attempt.submitted_at) {
       await client.query("ROLLBACK");
+
       return res.status(409).json({
         error: "آزمون قبلاً تحویل شده است."
       });
@@ -1028,18 +1227,28 @@ app.post("/api/attempts/:id/booklet1/submit", requireStudent, asyncRoute(async (
 
     if (Number(attempt.current_booklet) !== 1) {
       await client.query("ROLLBACK");
+
       return res.status(400).json({
         error: "دفترچه اول قبلاً تحویل شده است."
       });
     }
 
+    let answers;
+
+    if (isExpired(attempt.booklet1_deadline)) {
+      // بعد از پایان زمان، پاسخ ارسالی مرورگر پذیرفته نمی‌شود.
+      answers = attempt.booklet1_answers || {};
+    } else {
+      answers = req.body.answers === undefined
+        ? (attempt.booklet1_answers || {})
+        : req.body.answers;
+    }
+
     const questions = getQuestions(attempt.booklet1);
-    const answers = req.body.answers === undefined
-      ? (attempt.booklet1_answers || {})
-      : req.body.answers;
 
     if (!validateAnswers(answers, questions)) {
       await client.query("ROLLBACK");
+
       return res.status(400).json({
         error: "پاسخ‌های ارسالی معتبر نیستند."
       });
@@ -1060,8 +1269,10 @@ app.post("/api/attempts/:id/booklet1/submit", requireStudent, asyncRoute(async (
            booklet1_result=$2,
            current_booklet=2,
            booklet2_started_at=NOW(),
-           booklet2_deadline=$3
-       WHERE id=$4`,
+           booklet2_deadline=$3,
+           booklet2_answers='{}'
+       WHERE id=$4
+         AND submitted_at IS NULL`,
       [
         JSON.stringify(answers),
         JSON.stringify(result1),
@@ -1074,7 +1285,7 @@ app.post("/api/attempts/:id/booklet1/submit", requireStudent, asyncRoute(async (
 
     res.json({
       success: true,
-      message: "دفترچه اول تحویل شد. دفترچه دوم آغاز شد.",
+      message: "دفترچه اول ثبت شد. دفترچه دوم آغاز شد.",
       currentBooklet: 2,
       deadline: deadline2
     });
@@ -1110,13 +1321,15 @@ app.post("/api/attempts/:id/booklet2/submit", requireStudent, asyncRoute(async (
         e.booklet2
        FROM exam_attempts a
        JOIN exams e ON e.id=a.exam_id
-       WHERE a.id=$1 AND a.student_id=$2
+       WHERE a.id=$1
+         AND a.student_id=$2
        FOR UPDATE`,
       [req.params.id, req.session.studentId]
     );
 
     if (!result.rowCount) {
       await client.query("ROLLBACK");
+
       return res.status(404).json({
         error: "آزمون پیدا نشد."
       });
@@ -1126,6 +1339,7 @@ app.post("/api/attempts/:id/booklet2/submit", requireStudent, asyncRoute(async (
 
     if (attempt.submitted_at) {
       await client.query("ROLLBACK");
+
       return res.status(409).json({
         error: "آزمون قبلاً تحویل شده است."
       });
@@ -1133,53 +1347,45 @@ app.post("/api/attempts/:id/booklet2/submit", requireStudent, asyncRoute(async (
 
     if (Number(attempt.current_booklet) !== 2) {
       await client.query("ROLLBACK");
+
       return res.status(400).json({
         error: "هنوز نوبت دفترچه دوم نیست."
       });
     }
 
+    if (isExpired(attempt.booklet2_deadline)) {
+      // فقط پاسخ‌هایی که قبل از پایان زمان ذخیره شده‌اند پذیرفته می‌شوند.
+      await finalizeAttempt(client, attempt);
+      await client.query("COMMIT");
+
+      return res.json({
+        success: true,
+        completed: true,
+        message: "زمان دفترچه دوم تمام شد و آزمون ثبت شد."
+      });
+    }
+
     const questions = getQuestions(attempt.booklet2);
+
     const answers = req.body.answers === undefined
       ? (attempt.booklet2_answers || {})
       : req.body.answers;
 
     if (!validateAnswers(answers, questions)) {
       await client.query("ROLLBACK");
+
       return res.status(400).json({
         error: "پاسخ‌های ارسالی معتبر نیستند."
       });
     }
 
-    const result2 = gradeBooklet(
-      attempt.booklet2,
-      answers
-    );
-
-    const result1 = attempt.booklet1_result ||
-      gradeBooklet(
-        attempt.booklet1,
-        attempt.booklet1_answers || {}
-      );
-
-    await client.query(
-      `UPDATE exam_attempts
-       SET booklet1_result=$1,
-           booklet2_answers=$2,
-           booklet2_result=$3,
-           submitted_at=NOW()
-       WHERE id=$4`,
-      [
-        JSON.stringify(result1),
-        JSON.stringify(answers),
-        JSON.stringify(result2),
-        attempt.id
-      ]
-    );
+    await finalizeAttempt(client, attempt, answers);
 
     await client.query("COMMIT");
 
     res.json({
       success: true,
+      completed: true,
       message: "آزمون با موفقیت تحویل شد."
     });
 
@@ -1192,7 +1398,7 @@ app.post("/api/attempts/:id/booklet2/submit", requireStudent, asyncRoute(async (
 }));
 
 // -------------------------
-// نتایج دانش آموز
+// نتایج دانش‌آموز
 // -------------------------
 
 app.get("/api/student/results", requireStudent, asyncRoute(async (req, res) => {
@@ -1237,7 +1443,7 @@ app.get("/api/student/results", requireStudent, asyncRoute(async (req, res) => {
 }));
 
 // -------------------------
-// نتایج و رتبه بندی مدیریت
+// نتایج و رتبه‌بندی مدیریت
 // -------------------------
 
 app.get("/api/admin/results", requireAdmin, asyncRoute(async (req, res) => {
@@ -1305,15 +1511,22 @@ app.get("/api/admin/results", requireAdmin, asyncRoute(async (req, res) => {
 }));
 
 // -------------------------
-// صفحه اصلی و خطاها
+// بررسی سلامت سرور
 // -------------------------
 
-app.get("/api/health", (req, res) => {
+app.get("/api/health", asyncRoute(async (req, res) => {
+  await pool.query("SELECT 1");
+
   res.json({
     success: true,
+    database: "connected",
     message: "Exam server is running."
   });
-});
+}));
+
+// -------------------------
+// مسیر پیدا نشد
+// -------------------------
 
 app.use((req, res) => {
   res.status(404).json({
@@ -1321,11 +1534,21 @@ app.use((req, res) => {
   });
 });
 
+// -------------------------
+// مدیریت خطاها
+// -------------------------
+
 app.use((error, req, res, next) => {
   console.error("Server error:", error);
 
   if (res.headersSent) {
     return next(error);
+  }
+
+  if (error instanceof SyntaxError && error.status === 400 && "body" in error) {
+    return res.status(400).json({
+      error: "ساختار JSON ارسالی معتبر نیست."
+    });
   }
 
   res.status(500).json({
@@ -1341,9 +1564,15 @@ async function startServer() {
   try {
     await initializeDatabase();
 
-    app.listen(PORT, "0.0.0.0", () => {
+    const server = app.listen(PORT, "0.0.0.0", () => {
       console.log(`Exam server running on port ${PORT}`);
     });
+
+    server.on("error", error => {
+      console.error("HTTP server error:", error);
+      process.exit(1);
+    });
+
   } catch (error) {
     console.error("Database startup failed:", error);
     process.exit(1);
