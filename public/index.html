@@ -1,267 +1,230 @@
+
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#101b32">
-  <title>پاتوق درسی هفتمی‌ها | آزمون آنلاین</title>
-  <link rel="stylesheet" href="/style.css">
+  <title>پاتوق درسی هفتمی‌ها</title>
   <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: #f3f5fa;
-      color: #17243b;
-      font-family: Tahoma, Arial, sans-serif;
+    *{box-sizing:border-box}
+    body{
+      margin:0;
+      font-family:Tahoma,Arial,sans-serif;
+      background:#081426;
+      color:#f4f6fb;
+      line-height:1.9
     }
-    .hero {
-      background: linear-gradient(135deg,#101b32,#1d3154);
-      color: white;
-      padding: 38px 20px;
-      text-align: center;
-      border-radius: 0 0 28px 28px;
+    header{
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      padding:16px 6%;
+      background:#101f36;
+      border-bottom:1px solid #263957;
+      position:relative
     }
-    .hero h1 { margin: 0 0 12px; font-size: 27px; }
-    .hero p { color: #d7dfed; line-height: 2; margin: 0; }
-    .container {
-      width: min(900px,92%);
-      margin: 25px auto;
+    .logo{font-size:19px;font-weight:bold;color:#f5c75e}
+    .menu-button{
+      background:none;border:0;color:white;
+      font-size:29px;cursor:pointer
     }
-    .section-title { margin: 25px 0 15px; }
-    .exam-card {
-      background: white;
-      border: 1px solid #e1e6ef;
-      border-radius: 17px;
-      padding: 20px;
-      margin-bottom: 15px;
-      box-shadow: 0 5px 20px #1527440a;
+    .menu{
+      display:none;position:absolute;top:65px;right:15px;
+      background:#172944;border:1px solid #354968;
+      border-radius:12px;padding:10px;z-index:5;
+      min-width:190px
     }
-    .exam-card h3 { margin-top: 0; }
-    .exam-card p { color: #64748b; line-height: 1.9; }
-    .meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      color: #64748b;
-      font-size: 13px;
-      margin: 14px 0;
+    .menu.open{display:block}
+    .menu a{
+      display:block;color:white;text-decoration:none;
+      padding:9px;border-radius:7px
     }
-    .btn {
-      border: 0;
-      border-radius: 10px;
-      background: #c49a43;
-      color: #17243b;
-      font-weight: bold;
-      padding: 12px 20px;
-      cursor: pointer;
-      font-size: 14px;
+    .menu a:hover{background:#263c5c}
+    .hero{
+      text-align:center;padding:65px 20px 55px;
+      background:linear-gradient(145deg,#102847,#081426)
     }
-    .btn:disabled { opacity: .5; cursor: not-allowed; }
-    .secondary {
-      background: #e9edf5;
-      color: #263650;
+    .hero h1{font-size:clamp(27px,6vw,43px);color:#f5c75e}
+    .hero h2{font-size:19px;font-weight:normal}
+    .hero p{max-width:650px;margin:18px auto;color:#c5d0df}
+    .btn{
+      display:inline-block;background:#e8b94f;color:#172238;
+      padding:11px 24px;border-radius:10px;
+      text-decoration:none;font-weight:bold;border:0;cursor:pointer
     }
-    .entry {
-      display: none;
-      margin-top: 16px;
-      border-top: 1px solid #edf0f5;
-      padding-top: 16px;
+    main{max-width:950px;margin:auto;padding:25px 16px}
+    section{
+      background:#101f36;border:1px solid #263957;
+      border-radius:15px;padding:22px;margin-bottom:22px
     }
-    input {
-      width: 100%;
-      padding: 13px;
-      margin: 7px 0;
-      border: 1px solid #dce2ed;
-      border-radius: 9px;
-      font: inherit;
+    h2{color:#f5c75e}
+    .exam{
+      background:#172944;border:1px solid #354968;
+      padding:16px;border-radius:12px;margin:12px 0
     }
-    .message {
-      margin-top: 12px;
-      color: #b45309;
-      line-height: 1.8;
-      font-size: 13px;
+    input{
+      width:100%;padding:12px;margin:7px 0;
+      border-radius:8px;border:1px solid #526783;
+      background:#0b192d;color:white;font-size:15px
     }
-    .empty {
-      background: white;
-      border-radius: 15px;
-      padding: 30px 15px;
-      text-align: center;
-      color: #64748b;
-      line-height: 2;
-    }
-    footer {
-      text-align: center;
-      padding: 25px;
-      color: #7b8799;
-      font-size: 12px;
-    }
-    .admin-link {
-      display: inline-block;
-      margin-top: 12px;
-      color: #64748b;
-      text-decoration: none;
-    }
+    .small{font-size:12px;color:#aab8ca}
+    footer{text-align:center;padding:25px;color:#9eacc0}
+    footer a{color:#f5c75e;font-size:11px;text-decoration:none}
+    button:disabled{opacity:.5}
   </style>
 </head>
 <body>
 
-  <header class="hero">
-    <h1>پاتوق درسی هفتمی‌ها</h1>
-    <p>آزمون بده، نتیجه‌ات را ببین و پیشرفت کن.</p>
-  </header>
+<header>
+  <div class="logo">پاتوق درسی هفتمی‌ها</div>
+  <button class="menu-button" id="menuButton" aria-label="باز کردن منو">☰</button>
+  <nav class="menu" id="menu">
+    <a href="#exams">آزمون‌های من</a>
+    <a href="/create.html">ساخت آزمون جدید</a>
+    <a href="#about">درباره پاتوق درسی</a>
+  </nav>
+</header>
 
-  <main class="container">
-    <h2 class="section-title">آزمون‌های در دسترس</h2>
+<div class="hero">
+  <h1>پاتوق درسی هفتمی‌ها</h1>
+  <h2>با پاتوق درسی هفتمی‌ها، در درس پیشرفت کن!</h2>
+  <p>
+    اینجا جاییه برای یادگیری، تمرین و محک‌زدن دانسته‌هات.
+    هر روز می‌تونی با آزمون‌های متنوع، آموخته‌هات رو مرور کنی،
+    نقاط قوتت رو بشناسی و برای بهترشدن قدم برداری.
+    آماده‌ای خودت رو به چالش بکشی؟
+  </p>
+  <a class="btn" href="#exams">بزن بریم سراغ آزمون‌ها</a>
+</div>
 
-    <div id="examList">
-      <div class="empty">در حال دریافت آزمون‌ها...</div>
-    </div>
+<main>
+  <section id="about">
+    <h2>درباره پاتوق درسی</h2>
+    <p>
+      پاتوق درسی هفتمی‌ها فضایی برای تمرین، آزمون و پیشرفت تحصیلی است.
+      اینجا می‌توانی در آزمون‌ها شرکت کنی و نتیجه تلاش خودت را ببینی.
+    </p>
+  </section>
 
-    <p id="globalMessage" class="message"></p>
+  <section id="exams">
+    <h2>آزمون‌های من</h2>
+    <p>آزمون موردنظرت را انتخاب کن و شروع کن.</p>
+    <div id="examList">در حال دریافت آزمون‌ها...</div>
+  </section>
+</main>
 
-    <footer>
-      پاتوق درسی هفتمی‌ها
-      <br>
-      <a class="admin-link" href="/admin.html">ورود مدیریت</a>
-    </footer>
-  </main>
+<footer>
+  پاتوق درسی هفتمی‌ها | با هم برای پیشرفت
+  <br>
+  <a href="/create.html">پنل مدیریت</a>
+</footer>
 
-  <script>
-    const examList = document.getElementById("examList");
-    const globalMessage = document.getElementById("globalMessage");
+<script>
+  const menuButton = document.getElementById("menuButton");
+  const menu = document.getElementById("menu");
 
-    function escapeHTML(value) {
-      return String(value ?? "").replace(/[&<>"']/g, char => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#039;"
-      })[char]);
-    }
+  menuButton.addEventListener("click", () => {
+    menu.classList.toggle("open");
+  });
 
-    function formatDate(value) {
-      if (!value) return "بدون زمان‌بندی مشخص";
-      return new Date(value).toLocaleString("fa-IR");
-    }
+  menu.querySelectorAll("a").forEach(link => {
+    link.addEventListener("click", () => menu.classList.remove("open"));
+  });
 
-    async function loadExams() {
-      try {
-        const response = await fetch("/api/exams");
-        if (!response.ok) throw new Error("دریافت آزمون‌ها ناموفق بود.");
+  function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&":"&amp;",
+      "<":"&lt;",
+      ">":"&gt;",
+      '"':"&quot;",
+      "'":"&#39;"
+    }[char]));
+  }
 
-        const exams = await response.json();
+  async function loadExams() {
+    const list = document.getElementById("examList");
 
-        if (!exams.length) {
-          examList.innerHTML = `
-            <div class="empty">
-              فعلاً آزمونی برای شرکت وجود ندارد.
-              <br>
-              بعداً دوباره سر بزن!
-            </div>`;
-          return;
-        }
+    try {
+      const response = await fetch("/api/exams");
+      if (!response.ok) throw new Error("خطا در دریافت آزمون‌ها");
 
-        examList.innerHTML = exams.map(exam => `
-          <article class="exam-card">
-            <h3>${escapeHTML(exam.title)}</h3>
-            <p>${escapeHTML(exam.description || "آزمون آنلاین")}</p>
+      const data = await response.json();
+      const exams = Array.isArray(data) ? data : (data.exams || []);
 
-            <div class="meta">
-              <span>دفترچه اول: ۶۰ دقیقه</span>
-              <span>دفترچه دوم: ۲۵ دقیقه</span>
-            </div>
-
-            <div class="meta">
-              <span>شروع: ${escapeHTML(formatDate(exam.start_at))}</span>
-              <span>پایان ورود: ${escapeHTML(formatDate(exam.entry_deadline))}</span>
-            </div>
-
-            <button
-              class="btn"
-              ${exam.canEnter ? "" : "disabled"}
-              onclick="toggleEntry('${exam.id}')">
-              ${exam.canEnter ? "شرکت در آزمون" : "فعلاً امکان ورود نیست"}
-            </button>
-
-            <div class="entry" id="entry-${exam.id}">
-              <input
-                id="name-${exam.id}"
-                maxlength="100"
-                placeholder="نام">
-
-              <input
-                id="family-${exam.id}"
-                maxlength="100"
-                placeholder="نام خانوادگی">
-
-              <button
-                class="btn"
-                onclick="startExam('${exam.id}')">
-                شروع آزمون
-              </button>
-
-              <button
-                class="btn secondary"
-                onclick="toggleEntry('${exam.id}')">
-                انصراف
-              </button>
-
-              <div class="message" id="message-${exam.id}"></div>
-            </div>
-          </article>
-        `).join("");
-
-      } catch (error) {
-        examList.innerHTML = `
-          <div class="empty">
-            دریافت اطلاعات با خطا روبه‌رو شد.
-            <br>
-            لطفاً صفحه را دوباره بارگذاری کن.
-          </div>`;
-      }
-    }
-
-    function toggleEntry(id) {
-      const element = document.getElementById("entry-" + id);
-      element.style.display =
-        element.style.display === "block" ? "none" : "block";
-    }
-
-    async function startExam(id) {
-      const name = document.getElementById("name-" + id).value.trim();
-      const family = document.getElementById("family-" + id).value.trim();
-      const message = document.getElementById("message-" + id);
-
-      if (!name || !family) {
-        message.textContent = "نام و نام خانوادگی را وارد کن.";
+      if (!exams.length) {
+        list.innerHTML = "<p>هنوز آزمونی منتشر نشده است.</p>";
         return;
       }
 
-      message.textContent = "در حال شروع آزمون...";
+      list.innerHTML = exams.map(exam => `
+        <div class="exam">
+          <h3>${escapeHTML(exam.title)}</h3>
+          <p>${escapeHTML(exam.description || "آزمون آماده شرکت است.")}</p>
+          <input
+            id="first-${escapeHTML(exam.id)}"
+            placeholder="نام"
+            maxlength="60"
+          >
+          <input
+            id="last-${escapeHTML(exam.id)}"
+            placeholder="نام خانوادگی"
+            maxlength="60"
+          >
+          <button class="btn" onclick="startExam('${escapeHTML(exam.id)}')">
+            شروع آزمون
+          </button>
+        </div>
+      `).join("");
 
-      try {
-        const response = await fetch(`/api/exams/${id}/start`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, family })
-        });
+    } catch (error) {
+      list.innerHTML = "<p>دریافت آزمون‌ها با مشکل روبه‌رو شد. صفحه را دوباره بارگذاری کن.</p>";
+    }
+  }
 
-        const data = await response.json();
+  async function startExam(id) {
+    const first = document.getElementById("first-" + id);
+    const last = document.getElementById("last-" + id);
 
-        if (!response.ok) {
-          message.textContent = data.error || "شروع آزمون ممکن نشد.";
-          return;
-        }
+    const firstName = first.value.trim();
+    const lastName = last.value.trim();
 
-        location.href = `/exam.html?attempt=${encodeURIComponent(data.attemptId)}`;
-
-      } catch (error) {
-        message.textContent = "ارتباط با سرور برقرار نشد.";
-      }
+    if (!firstName || !lastName) {
+      alert("لطفاً نام و نام خانوادگی را وارد کن.");
+      return;
     }
 
-    loadExams();
-  </script>
+    try {
+      const response = await fetch("/api/exams/" + encodeURIComponent(id) + "/start", {
+        method: "POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({
+          first_name: firstName,
+          last_name: lastName,
+          name: firstName,
+          surname: lastName
+        })
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        alert(result.message || result.error || "شروع آزمون ممکن نشد.");
+        return;
+      }
+
+      if (result.attemptId) {
+        location.href = "/exam.html?id=" + encodeURIComponent(result.attemptId);
+      } else {
+        alert("پاسخ سرور قابل شناسایی نیست. لطفاً نتیجه را بررسی کن.");
+      }
+
+    } catch (error) {
+      alert("ارتباط با سرور برقرار نشد.");
+    }
+  }
+
+  loadExams();
+</script>
+
 </body>
 </html>
