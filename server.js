@@ -661,13 +661,15 @@ app.get("/api/attempts/:id/current", (req, res) => {
     : attempt.booklet2Deadline;
 
   res.json({
-    success: true,
-    examTitle: exam.title,
-    booklet: attempt.currentBooklet,
-    questions: publicQuestions(questions),
-    answers,
-    deadline
-  });
+res.json({
+  success: true,
+  examTitle: exam.title,
+  name: attempt.name,
+  family: attempt.family,
+  booklet: attempt.currentBooklet,
+  questions: publicQuestions(questions),
+  answers,
+  deadline
 });
 
 // -------------------------
