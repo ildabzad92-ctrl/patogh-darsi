@@ -214,22 +214,8 @@ function calculateResult(attempt) {
 
 // بررسی زمان آزمون
 function canEnterExam(exam) {
-  if (exam.status !== "active") return false;
-
-  const now = Date.now();
-
-  if (exam.start_at && now < new Date(exam.start_at).getTime()) {
-    return false;
-  }
-
-  if (
-    exam.entry_deadline &&
-    now > new Date(exam.entry_deadline).getTime()
-  ) {
-    return false;
-  }
-
-  return true;
+  // آزمون فعال همیشه قابل ورود است.
+  return exam.status === "active";
 }
 
 // پیدا کردن آزمون و شرکت‌کننده
