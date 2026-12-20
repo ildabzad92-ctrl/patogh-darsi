@@ -138,7 +138,7 @@ async function api(url, options = {}) {
     }
   });
 
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
     throw new Error(data.error || "خطای سرور");
@@ -152,7 +152,7 @@ async function checkLogin() {
     await api("/api/admin/exams");
     $("loginPanel").hidden = true;
     $("dashboard").hidden = false;
-    loadExams();
+    await loadExams();
   } catch {
     $("loginPanel").hidden = false;
     $("dashboard").hidden = true;
@@ -172,7 +172,7 @@ $("adminLogin").addEventListener("submit", async event => {
 
     $("adminPassword").value = "";
     message("ورود موفق بود.", true);
-    checkLogin();
+    await checkLogin();
   } catch (error) {
     message(error.message);
   }
@@ -215,7 +215,7 @@ $("createExam").addEventListener("submit", async event => {
     $("createMessage").textContent = "آزمون با موفقیت ایجاد شد.";
     $("createMessage").className = "message success";
     $("createExam").reset();
-    loadExams();
+    await loadExams();
 
   } catch (error) {
     $("createMessage").textContent =
@@ -230,13 +230,13 @@ $("createExam").addEventListener("submit", async event => {
 async function loadExams() {
   try {
     const exams = await api("/api/admin/exams");
+    const container = $("examsList");
+    container.replaceChildren();
 
     if (!exams.length) {
-      $("examsList").textContent = "هنوز آزمونی ایجاد نشده است.";
+      container.textContent = "هنوز آزمونی ایجاد نشده است.";
       return;
     }
-
-    $("examsList").replaceChildren();
 
     exams.forEach(exam => {
       const card = document.createElement("article");
@@ -250,6 +250,7 @@ async function loadExams() {
         `وضعیت: ${exam.status} | دفترچه اول: ۶۰ دقیقه | دفترچه دوم: ۲۵ دقیقه`;
 
       const select = document.createElement("select");
+
       ["active", "inactive", "cancelled"].forEach(status => {
         const option = document.createElement("option");
         option.value = status;
@@ -260,6 +261,7 @@ async function loadExams() {
         }[status];
         select.appendChild(option);
       });
+
       select.value = exam.status;
 
       const save = document.createElement("button");
@@ -272,16 +274,18 @@ async function loadExams() {
             method: "PATCH",
             body: JSON.stringify({ status: select.value })
           });
+
           message("وضعیت آزمون تغییر کرد.", true);
-          loadExams();
+          await loadExams();
         } catch (error) {
           message(error.message);
         }
       });
 
       card.append(heading, info, select, save);
-      $("examsList").appendChild(card);
+      container.appendChild(card);
     });
+
   } catch (error) {
     $("examsList").textContent = error.message;
   }
@@ -304,17 +308,27 @@ async function loadResults() {
       item.className = "exam-card";
 
       const name = document.createElement("h3");
-      name.textContent = `${row.name} ${row.family}`;
+      name.textContent =
+        `${row.name || ""} ${row.family || ""}`;
 
       const details = document.createElement("p");
       details.textContent =
-        `آزمون: ${row.title} | رتبه: ${row.rank} | ` +
-        `دفترچه اول: ${row.booklet1_result?.correct ?? "-"} پاسخ صحیح | ` +
-        `دفترچه دوم: ${row.booklet2_result?.correct ?? "-"} پاسخ صحیح`;
+        `آزمون: ${row.examTitle || "آزمون"} | رتبه: ${row.rank ?? "-"} | ` +
+        `نمره: ${row.score ?? "-"} از ۲۰ | ` +
+        `صحیح: ${row.totalCorrect ?? 0} | ` +
+        `غلط: ${row.totalWrong ?? 0} | ` +
+        `بی‌پاسخ: ${row.totalUnanswered ?? 0} | ` +
+        `درصد: ${row.percent ?? 0}%`;
 
-      item.append(name, details);
+      const date = document.createElement("p");
+      date.textContent = row.submittedAt
+        ? `زمان تحویل: ${new Date(row.submittedAt).toLocaleString("fa-IR")}`
+        : "";
+
+      item.append(name, details, date);
       container.appendChild(item);
     });
+
   } catch (error) {
     message(error.message);
   }
@@ -330,24 +344,41 @@ $("downloadCSV").addEventListener("click", () => {
   }
 
   const rows = [
-    ["آزمون", "نام", "نام خانوادگی", "نام کاربری", "رتبه",
-     "صحیح دفترچه اول", "صحیح دفترچه دوم", "زمان تحویل"],
+    [
+      "آزمون",
+      "نام",
+      "نام خانوادگی",
+      "نام کاربری",
+      "رتبه",
+      "نمره",
+      "صحیح",
+      "غلط",
+      "بی‌پاسخ",
+      "درصد",
+      "زمان تحویل"
+    ],
     ...resultsData.map(row => [
-      row.title,
+      row.examTitle,
       row.name,
       row.family,
       row.username,
       row.rank,
-      row.booklet1_result?.correct ?? 0,
-      row.booklet2_result?.correct ?? 0,
-      row.submitted_at
+      row.score,
+      row.totalCorrect,
+      row.totalWrong,
+      row.totalUnanswered,
+      row.percent,
+      row.submittedAt
     ])
   ];
 
   const csv = "\uFEFF" +
     rows.map(row => row.map(csvCell).join(",")).join("\n");
 
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const blob = new Blob([csv], {
+    type: "text/csv;charset=utf-8"
+  });
+
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
