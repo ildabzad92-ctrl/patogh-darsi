@@ -1,0 +1,326 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>شرکت در آزمون | پاتوق درسی</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-icon">پ</div>
+    <div>
+      <h2>پاتوق درسی هفتمی‌ها</h2>
+      <small id="bookletTitle">آزمون آنلاین</small>
+    </div>
+  </div>
+  <div class="timer" id="timer">--:--</div>
+</header>
+
+<main class="container">
+  <section class="panel">
+    <div class="page-heading">
+      <div>
+        <span class="eyebrow">آزمون آنلاین</span>
+        <h1 id="examTitle">در حال بارگذاری...</h1>
+        <p id="questionProgress" class="muted"></p>
+      </div>
+      <span class="badge" id="bookletNumber">دفترچه اول</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div id="questions">در حال دریافت سؤال‌ها...</div>
+    <div class="exam-actions">
+      <button id="previous" class="secondary-btn">سؤال قبلی</button>
+      <button id="next" class="secondary-btn">سؤال بعدی</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h3>پاسخ‌برگ</h3>
+    <p class="muted">برای رفتن به هر سؤال، شماره آن را انتخاب کن.</p>
+    <div id="answerSheet" class="answer-sheet"></div>
+  </section>
+
+  <section class="panel">
+    <div id="unanswered" class="message"></div>
+    <button id="submit" class="primary-btn">ثبت نهایی دفترچه</button>
+  </section>
+
+  <div id="message" class="message" role="status"></div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+const params = new URLSearchParams(location.search);
+const attemptId = params.get("attempt");
+
+let booklet = 1;
+let questions = [];
+let answers = {};
+let currentQuestion = 0;
+let deadline = null;
+let timerInterval = null;
+let saving = false;
+
+if (!attemptId) {
+  location.href = "/student.html";
+}
+
+async function api(url, options = {}) {
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {})
+    }
+  });
+
+  const data = await response.json();
+
+  if (!response.ok) {
+    throw new Error(data.error || "خطای سرور");
+  }
+
+  return data;
+}
+
+function showMessage(text, success = false) {
+  $("message").textContent = text;
+  $("message").className = success
+    ? "message success"
+    : "message error";
+}
+
+function renderQuestion() {
+  const question = questions[currentQuestion];
+
+  if (!question) {
+    $("questions").textContent = "سؤالی برای نمایش وجود ندارد.";
+    return;
+  }
+
+  $("questionProgress").textContent =
+    `سؤال ${currentQuestion + 1} از ${questions.length}`;
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "question-card";
+
+  const heading = document.createElement("h3");
+  heading.textContent = `${currentQuestion + 1}. ${question.text}`;
+
+  wrapper.appendChild(heading);
+
+  const options = document.createElement("div");
+  options.className = "options-list";
+
+  question.options.forEach((option, index) => {
+    const label = document.createElement("label");
+    label.className = "option";
+
+    const radio = document.createElement("input");
+    radio.type = "radio";
+    radio.name = "question";
+    radio.value = index;
+    radio.checked = Number(answers[currentQuestion]) === index;
+
+    radio.addEventListener("change", () => {
+      answers[currentQuestion] = index;
+      renderAnswerSheet();
+      updateUnanswered();
+      saveAnswers();
+    });
+
+    const text = document.createElement("span");
+    text.textContent = `${["الف", "ب", "ج", "د"][index]}) ${option}`;
+
+    label.append(radio, text);
+    options.appendChild(label);
+  });
+
+  wrapper.appendChild(options);
+
+  $("questions").replaceChildren(wrapper);
+
+  $("previous").disabled = currentQuestion === 0;
+  $("next").disabled = currentQuestion === questions.length - 1;
+
+  renderAnswerSheet();
+  updateUnanswered();
+}
+
+function renderAnswerSheet() {
+  const sheet = $("answerSheet");
+  sheet.replaceChildren();
+
+  questions.forEach((_, index) => {
+    const button = document.createElement("button");
+    button.className = "answer-number";
+    button.textContent = index + 1;
+
+    if (answers[index] !== undefined) {
+      button.classList.add("answered");
+    }
+
+    if (index === currentQuestion) {
+      button.classList.add("selected");
+    }
+
+    button.addEventListener("click", () => {
+      currentQuestion = index;
+      renderQuestion();
+    });
+
+    sheet.appendChild(button);
+  });
+}
+
+function updateUnanswered() {
+  const count = questions.filter(
+    (_, index) => answers[index] === undefined
+  ).length;
+
+  $("unanswered").textContent = count
+    ? `${count} سؤال بدون پاسخ باقی مانده است.`
+    : "به همه سؤال‌ها پاسخ داده‌ای.";
+}
+
+async function saveAnswers() {
+  if (saving) return;
+  saving = true;
+
+  try {
+    await api(`/api/exams/${attemptId}/answers`, {
+      method: "POST",
+      body: JSON.stringify({
+        booklet,
+        answers
+      })
+    });
+  } catch (error) {
+    showMessage("ذخیره پاسخ‌ها انجام نشد: " + error.message);
+  } finally {
+    saving = false;
+  }
+}
+
+function startTimer() {
+  clearInterval(timerInterval);
+
+  function tick() {
+    const remaining = Math.max(
+      0,
+      Math.floor((new Date(deadline).getTime() - Date.now()) / 1000)
+    );
+
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+
+    $("timer").textContent =
+      `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+
+    if (remaining <= 0) {
+      clearInterval(timerInterval);
+      submitBooklet(true);
+    }
+  }
+
+  tick();
+  timerInterval = setInterval(tick, 1000);
+}
+
+async function loadBooklet() {
+  try {
+    const data = await api(`/api/exams/${attemptId}/current`);
+
+    booklet = data.booklet;
+    questions = data.questions || [];
+    answers = data.answers || {};
+    deadline = data.deadline;
+
+    $("examTitle").textContent = data.examTitle || "آزمون";
+    $("bookletTitle").textContent = `دفترچه ${booklet}`;
+    $("bookletNumber").textContent =
+      booklet === 1 ? "دفترچه اول" : "دفترچه دوم";
+
+    renderQuestion();
+    startTimer();
+
+  } catch (error) {
+    showMessage(error.message);
+    $("questions").textContent = "امکان دریافت آزمون وجود ندارد.";
+  }
+}
+
+async function submitBooklet(auto = false) {
+  if ($("submit").disabled) return;
+
+  if (!auto) {
+    const count = questions.filter(
+      (_, index) => answers[index] === undefined
+    ).length;
+
+    const warning = count
+      ? `${count} سؤال بی‌پاسخ داری. با این حال ثبت نهایی انجام شود؟`
+      : "پس از ثبت نهایی، امکان تغییر پاسخ‌ها وجود ندارد. ادامه می‌دهی؟";
+
+    if (!confirm(warning)) return;
+  }
+
+  $("submit").disabled = true;
+  clearInterval(timerInterval);
+
+  try {
+    await saveAnswers();
+
+    const endpoint = booklet === 1
+      ? `/api/exams/${attemptId}/booklet1/submit`
+      : `/api/exams/${attemptId}/booklet2/submit`;
+
+    const result = await api(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ answers })
+    });
+
+    if (booklet === 1) {
+      alert("دفترچه اول ثبت شد. وارد دفترچه دوم می‌شوی.");
+      await loadBooklet();
+      $("submit").disabled = false;
+    } else {
+      alert("آزمون با موفقیت به پایان رسید.");
+      location.href = "/student.html";
+    }
+
+  } catch (error) {
+    showMessage(error.message);
+    $("submit").disabled = false;
+  }
+}
+
+$("previous").addEventListener("click", () => {
+  if (currentQuestion > 0) {
+    currentQuestion--;
+    renderQuestion();
+  }
+});
+
+$("next").addEventListener("click", () => {
+  if (currentQuestion < questions.length - 1) {
+    currentQuestion++;
+    renderQuestion();
+  }
+});
+
+$("submit").addEventListener("click", () => submitBooklet(false));
+
+loadBooklet();
+</script>
+
+</body>
+</html>
