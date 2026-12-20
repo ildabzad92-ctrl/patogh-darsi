@@ -1,0 +1,125 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ساخت آزمون | پاتوق درسی</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#081426;color:#f4f6fb;font-family:Tahoma;line-height:1.9}
+main{max-width:850px;margin:30px auto;padding:18px}
+.box{background:#101f36;border:1px solid #263957;border-radius:15px;padding:22px}
+h1,h2{color:#f5c75e}
+label{display:block;margin-top:15px}
+input,textarea{width:100%;padding:12px;margin-top:6px;border-radius:8px;border:1px solid #526783;background:#0b192d;color:white;font:inherit}
+textarea{min-height:180px;direction:ltr;text-align:left}
+button,.back{display:inline-block;background:#e8b94f;color:#172238;padding:11px 22px;border:0;border-radius:9px;font-weight:bold;font:inherit;cursor:pointer;text-decoration:none;margin-top:18px}
+#message{margin-top:15px}
+.help{color:#aab8ca;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<div class="box">
+<h1>ساخت آزمون جدید</h1>
+<p>اطلاعات آزمون و سؤال‌های هر دو دفترچه را وارد کن.</p>
+
+<form id="examForm">
+<label>عنوان آزمون</label>
+<input id="title" maxlength="200" required placeholder="مثلاً آزمون علوم فصل ۷">
+
+<label>توضیحات آزمون</label>
+<input id="description" maxlength="2000" placeholder="توضیحات کوتاه آزمون">
+
+<label>زمان شروع (اختیاری)</label>
+<input id="startAt" type="datetime-local">
+
+<label>آخرین مهلت ورود (اختیاری)</label>
+<input id="deadline" type="datetime-local">
+
+<h2>دفترچه اول (۶۰ دقیقه)</h2>
+<p class="help">سؤال‌ها را به فرمت JSON وارد کن. پاسخ درست با عدد ۰ تا ۳ مشخص می‌شود.</p>
+<textarea id="booklet1" required>{
+  "questions": [
+    {
+      "text": "پایتخت ایران کدام است؟",
+      "options": ["تهران", "اصفهان", "شیراز", "تبریز"],
+      "answer": 0
+    }
+  ]
+}</textarea>
+
+<h2>دفترچه دوم (۲۵ دقیقه)</h2>
+<textarea id="booklet2" required>{
+  "questions": [
+    {
+      "text": "حاصل ۵ × ۶ چیست؟",
+      "options": ["۲۰", "۲۵", "۳۰", "۳۵"],
+      "answer": 2
+    }
+  ]
+}</textarea>
+
+<button type="submit" id="submitButton">ایجاد آزمون</button>
+</form>
+
+<div id="message"></div>
+<a class="back" href="/">بازگشت به صفحه اصلی</a>
+</div>
+</main>
+
+<script>
+const form = document.getElementById("examForm");
+const message = document.getElementById("message");
+const button = document.getElementById("submitButton");
+
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  button.disabled = true;
+  message.textContent = "در حال ایجاد آزمون...";
+
+  try {
+    let booklet1, booklet2;
+
+    try {
+      booklet1 = JSON.parse(document.getElementById("booklet1").value);
+      booklet2 = JSON.parse(document.getElementById("booklet2").value);
+    } catch {
+      throw new Error("فرمت JSON سؤال‌ها اشتباه است.");
+    }
+
+    const start = document.getElementById("startAt").value;
+    const deadline = document.getElementById("deadline").value;
+
+    const response = await fetch("/api/exams", {
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({
+        title: document.getElementById("title").value.trim(),
+        description: document.getElementById("description").value.trim(),
+        start_at: start ? new Date(start).toISOString() : null,
+        entry_deadline: deadline ? new Date(deadline).toISOString() : null,
+        booklet1,
+        booklet2
+      })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || result.error || "ایجاد آزمون انجام نشد.");
+    }
+
+    message.innerHTML = "آزمون با موفقیت ایجاد شد. <a href='/'>مشاهده صفحه اصلی</a>";
+    form.reset();
+
+  } catch (error) {
+    message.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
