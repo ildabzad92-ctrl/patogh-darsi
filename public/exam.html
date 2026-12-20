@@ -1,82 +1,403 @@
-
 <!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>آزمون آنلاین | پاتوق درسی</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101b32">
+  <title>آزمون آنلاین | پاتوق درسی هفتمی‌ها</title>
   <link rel="stylesheet" href="/style.css">
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: #f3f5fa;
+      color: #17243b;
+      font-family: Tahoma, Arial, sans-serif;
+    }
+
+    .top {
+      background: #101b32;
+      color: white;
+      padding: 18px;
+      text-align: center;
+    }
+
+    .top h1 {
+      font-size: 20px;
+      margin: 0 0 10px;
+    }
+
+    .top p {
+      margin: 0;
+      color: #d3dbea;
+      font-size: 13px;
+    }
+
+    .container {
+      width: min(850px, 94%);
+      margin: 22px auto;
+    }
+
+    .panel {
+      background: white;
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 16px;
+      box-shadow: 0 5px 20px #1527440a;
+    }
+
+    .timer {
+      font-size: 25px;
+      font-weight: bold;
+      color: #b78322;
+      direction: ltr;
+      text-align: center;
+      margin: 10px;
+    }
+
+    .progress {
+      height: 8px;
+      background: #e8edf5;
+      border-radius: 20px;
+      overflow: hidden;
+      margin-top: 15px;
+    }
+
+    .progress div {
+      height: 100%;
+      background: #c49a43;
+      width: 0%;
+      transition: width .2s;
+    }
+
+    .question-card {
+      background: white;
+      padding: 22px;
+      border-radius: 16px;
+      margin-bottom: 15px;
+      border: 1px solid #e4e9f1;
+    }
+
+    .question-number {
+      color: #b78322;
+      font-weight: bold;
+      margin-bottom: 13px;
+    }
+
+    .question-text {
+      line-height: 2;
+      font-size: 16px;
+      font-weight: bold;
+      margin-bottom: 18px;
+    }
+
+    .options {
+      display: grid;
+      gap: 10px;
+    }
+
+    .option {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border: 1px solid #dfe5ef;
+      border-radius: 11px;
+      padding: 13px;
+      cursor: pointer;
+      line-height: 1.8;
+      transition: .15s;
+    }
+
+    .option.selected {
+      border-color: #c49a43;
+      background: #fff9eb;
+    }
+
+    .option input {
+      accent-color: #b78322;
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 18px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: bold;
+    }
+
+    button:disabled {
+      opacity: .45;
+      cursor: not-allowed;
+    }
+
+    .primary {
+      background: #c49a43;
+      color: #17243b;
+    }
+
+    .secondary {
+      background: #e9edf5;
+      color: #263650;
+    }
+
+    .danger {
+      background: #a93636;
+      color: white;
+    }
+
+    .answer-sheet {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 15px;
+    }
+
+    .answer-number {
+      width: 39px;
+      height: 39px;
+      padding: 0;
+      background: #edf1f7;
+      color: #263650;
+      border-radius: 9px;
+    }
+
+    .answer-number.answered {
+      background: #d9eadf;
+      color: #17613a;
+    }
+
+    .answer-number.current {
+      outline: 2px solid #c49a43;
+    }
+
+    .status {
+      color: #64748b;
+      font-size: 13px;
+      line-height: 2;
+    }
+
+    .message {
+      line-height: 2;
+      color: #64748b;
+      text-align: center;
+    }
+
+    .result-number {
+      font-size: 34px;
+      color: #b78322;
+      font-weight: bold;
+      text-align: center;
+      margin: 18px 0;
+    }
+
+    .result-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .result-item {
+      background: #f3f5fa;
+      padding: 15px;
+      border-radius: 12px;
+      text-align: center;
+    }
+
+    .result-item strong {
+      display: block;
+      font-size: 21px;
+      margin-top: 8px;
+    }
+
+    [hidden] { display: none !important; }
+
+    @media(max-width: 500px) {
+      .panel { padding: 15px; }
+      .question-card { padding: 16px; }
+      .result-grid { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
 </head>
+
 <body>
 
-<header class="topbar">
-  <div class="brand">
-    <div class="brand-icon">پ</div>
-    <div>
-      <h2>پاتوق درسی هفتمی‌ها</h2>
-      <small id="bookletTitle">آزمون آنلاین</small>
-    </div>
-  </div>
-  <div class="timer" id="timer">--:--</div>
+<header class="top">
+  <h1 id="examTitle">آزمون آنلاین</h1>
+  <p>پاتوق درسی هفتمی‌ها</p>
 </header>
 
 <main class="container">
 
-  <section class="panel">
-    <div class="page-heading">
-      <div>
-        <span class="eyebrow">آزمون آنلاین</span>
-        <h1 id="examTitle">در حال بارگذاری...</h1>
-        <p id="questionProgress" class="muted"></p>
+  <section id="loading" class="panel">
+    <p class="message">در حال دریافت اطلاعات آزمون...</p>
+  </section>
+
+  <section id="examArea" hidden>
+
+    <div class="panel">
+      <h3 id="bookletTitle">دفترچه اول</h3>
+
+      <p class="status" id="questionInfo"></p>
+
+      <div class="timer" id="timer">60:00</div>
+
+      <p class="status" id="saveStatus">پاسخ‌ها ذخیره می‌شوند.</p>
+
+      <div class="progress">
+        <div id="progressBar"></div>
       </div>
-      <span class="badge" id="bookletNumber">دفترچه اول</span>
+    </div>
+
+    <div id="questionArea"></div>
+
+    <div class="panel">
+      <strong>پاسخ‌نامه سؤال‌ها</strong>
+      <p class="status">
+        سؤال‌های سبز پاسخ داده شده‌اند.
+      </p>
+
+      <div id="answerSheet" class="answer-sheet"></div>
+
+      <div class="actions">
+        <button class="secondary" id="previousBtn">
+          سؤال قبلی
+        </button>
+
+        <button class="secondary" id="nextBtn">
+          سؤال بعدی
+        </button>
+
+        <button class="primary" id="submitBtn">
+          ثبت دفترچه
+        </button>
+      </div>
+
+      <p class="status" id="unansweredInfo"></p>
+    </div>
+
+  </section>
+
+  <section id="resultArea" class="panel" hidden>
+    <h2 style="text-align:center">نتیجه آزمون</h2>
+
+    <p class="message" id="resultName"></p>
+
+    <div class="result-number" id="resultScore">۰ از ۲۰</div>
+
+    <div class="result-grid">
+      <div class="result-item">
+        درصد
+        <strong id="resultPercent">۰٪</strong>
+      </div>
+
+      <div class="result-item">
+        رتبه
+        <strong id="resultRank">-</strong>
+      </div>
+
+      <div class="result-item">
+        پاسخ صحیح
+        <strong id="resultCorrect">۰</strong>
+      </div>
+
+      <div class="result-item">
+        پاسخ غلط
+        <strong id="resultWrong">۰</strong>
+      </div>
+
+      <div class="result-item">
+        بدون پاسخ
+        <strong id="resultUnanswered">۰</strong>
+      </div>
+
+      <div class="result-item">
+        مجموع سؤال‌ها
+        <strong id="resultTotal">۰</strong>
+      </div>
+    </div>
+
+    <p class="message">
+      نتیجه شما با موفقیت ثبت شد.
+    </p>
+
+    <div style="text-align:center;margin-top:20px">
+      <button class="primary" onclick="location.href='/'">
+        بازگشت به صفحه اصلی
+      </button>
     </div>
   </section>
 
-  <section class="panel">
-    <div id="questions">در حال دریافت سؤال‌ها...</div>
-    <div class="exam-actions">
-      <button id="previous" class="secondary-btn">سؤال قبلی</button>
-      <button id="next" class="secondary-btn">سؤال بعدی</button>
+  <section id="errorArea" class="panel" hidden>
+    <h3>امکان ادامه آزمون وجود ندارد</h3>
+    <p id="errorMessage" class="message"></p>
+
+    <div style="text-align:center">
+      <button class="primary" onclick="location.href='/'">
+        بازگشت به صفحه اصلی
+      </button>
     </div>
   </section>
-
-  <section class="panel">
-    <h3>پاسخ‌برگ</h3>
-    <p class="muted">برای رفتن به هر سؤال، شماره آن را انتخاب کن.</p>
-    <div id="answerSheet" class="answer-sheet"></div>
-  </section>
-
-  <section class="panel">
-    <div id="unanswered" class="message"></div>
-    <button id="submit" class="primary-btn">ثبت نهایی دفترچه</button>
-  </section>
-
-  <div id="message" class="message" role="status"></div>
 
 </main>
 
 <script>
-const $ = id => document.getElementById(id);
+"use strict";
 
-const attemptId = new URLSearchParams(location.search).get("attempt");
+const params = new URLSearchParams(location.search);
+const attemptId = params.get("attempt");
 
-let booklet = 1;
+const loading = document.getElementById("loading");
+const examArea = document.getElementById("examArea");
+const resultArea = document.getElementById("resultArea");
+const errorArea = document.getElementById("errorArea");
+
 let questions = [];
 let answers = {};
 let currentQuestion = 0;
+let currentBooklet = 1;
 let deadline = null;
 let timerInterval = null;
+let saving = false;
 let submitting = false;
 let saveQueue = Promise.resolve();
 
-if (!attemptId) {
-  location.replace("/student.html");
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#039;"
+  })[char]);
 }
 
-async function api(url, options = {}) {
+function showError(message) {
+  clearInterval(timerInterval);
+  loading.hidden = true;
+  examArea.hidden = true;
+  resultArea.hidden = true;
+  errorArea.hidden = false;
+
+  document.getElementById("errorMessage").textContent = message;
+}
+
+async function request(url, options = {}) {
   const response = await fetch(url, {
-    credentials: "same-origin",
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -84,151 +405,199 @@ async function api(url, options = {}) {
     }
   });
 
-  const data = await response.json().catch(() => ({}));
+  let data;
+
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error("پاسخ سرور قابل خواندن نیست.");
+  }
 
   if (!response.ok) {
-    throw new Error(data.error || "خطای ارتباط با سرور");
+    throw new Error(data.error || "خطا در ارتباط با سرور.");
   }
 
   return data;
 }
 
-function showMessage(text, success = false) {
-  $("message").textContent = text;
-  $("message").className = success
-    ? "message success"
-    : "message error";
-}
+function renderQuestions() {
+  const area = document.getElementById("questionArea");
 
-function renderQuestion() {
-  const question = questions[currentQuestion];
-
-  if (!question) {
-    $("questions").textContent = "سؤالی برای نمایش وجود ندارد.";
-    $("questionProgress").textContent = "";
+  if (!questions.length) {
+    showError("این دفترچه سؤال ندارد.");
     return;
   }
 
-  $("questionProgress").textContent =
-    `سؤال ${currentQuestion + 1} از ${questions.length}`;
+  const question = questions[currentQuestion];
+  const selected = answers[currentQuestion];
 
-  const wrapper = document.createElement("div");
-  wrapper.className = "question-card";
+  area.innerHTML = `
+    <article class="question-card">
+      <div class="question-number">
+        سؤال ${currentQuestion + 1} از ${questions.length}
+      </div>
 
-  const heading = document.createElement("h3");
-  heading.textContent =
-    `${currentQuestion + 1}. ${question.text}`;
+      <div class="question-text">
+        ${escapeHTML(question.text)}
+      </div>
 
-  wrapper.appendChild(heading);
+      <div class="options">
+        ${question.options.map((option, index) => `
+          <label class="option ${Number(selected) === index ? "selected" : ""}">
+            <input
+              type="radio"
+              name="answer"
+              value="${index}"
+              ${Number(selected) === index ? "checked" : ""}
+            >
+            <span>
+              ${["الف", "ب", "ج", "د"][index]}) 
+              ${escapeHTML(option)}
+            </span>
+          </label>
+        `).join("")}
+      </div>
+    </article>
+  `;
 
-  const options = document.createElement("div");
-  options.className = "options-list";
-
-  question.options.forEach((option, index) => {
-    const label = document.createElement("label");
-    label.className = "option";
-
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = "question";
-    radio.value = index;
-    radio.checked = Number(answers[currentQuestion]) === index;
-
-    radio.addEventListener("change", () => {
-      answers[currentQuestion] = index;
-      renderAnswerSheet();
-      updateUnanswered();
-      queueSave();
+  area.querySelectorAll('input[name="answer"]').forEach(input => {
+    input.addEventListener("change", async () => {
+      answers[currentQuestion] = Number(input.value);
+      renderQuestions();
+      updateAnswerSheet();
+      await saveAnswers();
     });
-
-    const text = document.createElement("span");
-    text.textContent =
-      `${["الف", "ب", "ج", "د"][index]}) ${option}`;
-
-    label.append(radio, text);
-    options.appendChild(label);
   });
 
-  wrapper.appendChild(options);
-  $("questions").replaceChildren(wrapper);
+  document.getElementById("previousBtn").disabled =
+    currentQuestion === 0;
 
-  $("previous").disabled = currentQuestion === 0;
-  $("next").disabled = currentQuestion === questions.length - 1;
+  document.getElementById("nextBtn").disabled =
+    currentQuestion === questions.length - 1;
 
-  renderAnswerSheet();
-  updateUnanswered();
+  updateAnswerSheet();
 }
 
-function renderAnswerSheet() {
-  const sheet = $("answerSheet");
-  sheet.replaceChildren();
+function updateAnswerSheet() {
+  const sheet = document.getElementById("answerSheet");
 
-  questions.forEach((_, index) => {
-    const button = document.createElement("button");
+  sheet.innerHTML = questions.map((question, index) => `
+    <button
+      class="answer-number
+        ${answers[index] !== undefined ? "answered" : ""}
+        ${index === currentQuestion ? "current" : ""}"
+      onclick="goToQuestion(${index})">
+      ${index + 1}
+    </button>
+  `).join("");
 
-    button.className = "answer-number";
-    button.textContent = index + 1;
+  const count = Object.keys(answers).length;
 
-    if (answers[index] !== undefined) {
-      button.classList.add("answered");
+  document.getElementById("questionInfo").textContent =
+    `دفترچه ${currentBooklet} | ${questions.length} سؤال`;
+
+  document.getElementById("unansweredInfo").textContent =
+    `${questions.length - count} سؤال بدون پاسخ`;
+
+  document.getElementById("progressBar").style.width =
+    `${(count / questions.length) * 100}%`;
+}
+
+function goToQuestion(index) {
+  if (index < 0 || index >= questions.length) return;
+
+  currentQuestion = index;
+  renderQuestions();
+}
+
+async function saveAnswers() {
+  if (submitting) return;
+
+  saveQueue = saveQueue.then(async () => {
+    if (submitting) return;
+
+    saving = true;
+    document.getElementById("saveStatus").textContent =
+      "در حال ذخیره پاسخ‌ها...";
+
+    try {
+      await request(`/api/attempts/${attemptId}/answers`, {
+        method: "PUT",
+        body: JSON.stringify({ answers })
+      });
+
+      document.getElementById("saveStatus").textContent =
+        "پاسخ‌ها ذخیره شدند.";
+    } catch (error) {
+      document.getElementById("saveStatus").textContent =
+        "ذخیره پاسخ‌ها انجام نشد: " + error.message;
+    } finally {
+      saving = false;
     }
-
-    if (index === currentQuestion) {
-      button.classList.add("selected");
-    }
-
-    button.addEventListener("click", () => {
-      currentQuestion = index;
-      renderQuestion();
-    });
-
-    sheet.appendChild(button);
   });
-}
-
-function updateUnanswered() {
-  const count = questions.filter(
-    (_, index) => answers[index] === undefined
-  ).length;
-
-  $("unanswered").textContent = count
-    ? `${count} سؤال بدون پاسخ باقی مانده است.`
-    : "به همه سؤال‌ها پاسخ داده‌ای.";
-}
-
-// ذخیره ترتیبی پاسخ‌ها
-function queueSave() {
-  const snapshot = { ...answers };
-
-  saveQueue = saveQueue
-    .catch(() => {})
-    .then(() => api(`/api/attempts/${attemptId}/answers`, {
-      method: "PUT",
-      body: JSON.stringify({ answers: snapshot })
-    }))
-    .catch(error => {
-      showMessage("ذخیره پاسخ‌ها انجام نشد: " + error.message);
-    });
 
   return saveQueue;
 }
 
-// نمایش زمان باقی‌مانده
+async function loadCurrent() {
+  try {
+    const data = await request(
+      `/api/attempts/${attemptId}/current`
+    );
+
+    loading.hidden = true;
+    resultArea.hidden = true;
+    errorArea.hidden = true;
+    examArea.hidden = false;
+
+    document.getElementById("examTitle").textContent =
+      data.examTitle || "آزمون آنلاین";
+
+    currentBooklet = data.booklet;
+    questions = data.questions;
+    answers = data.answers || {};
+    deadline = new Date(data.deadline).getTime();
+    currentQuestion = 0;
+
+    document.getElementById("bookletTitle").textContent =
+      currentBooklet === 1 ? "دفترچه اول" : "دفترچه دوم";
+
+    document.getElementById("submitBtn").textContent =
+      currentBooklet === 1
+        ? "ثبت دفترچه اول و ورود به دفترچه دوم"
+        : "ثبت نهایی آزمون";
+
+    renderQuestions();
+    startTimer();
+
+  } catch (error) {
+    // اگر زمان دفترچه دوم تمام شده باشد،
+    // سرور آزمون را نهایی کرده است.
+    try {
+      const result = await request(
+        `/api/attempts/${attemptId}/result`
+      );
+
+      showResult(result);
+    } catch {
+      showError(error.message);
+    }
+  }
+}
+
 function startTimer() {
   clearInterval(timerInterval);
 
   function tick() {
     const remaining = Math.max(
       0,
-      Math.floor(
-        (new Date(deadline).getTime() - Date.now()) / 1000
-      )
+      Math.ceil((deadline - Date.now()) / 1000)
     );
 
     const minutes = Math.floor(remaining / 60);
     const seconds = remaining % 60;
 
-    $("timer").textContent =
+    document.getElementById("timer").textContent =
       `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 
     if (remaining <= 0) {
@@ -241,121 +610,115 @@ function startTimer() {
   timerInterval = setInterval(tick, 1000);
 }
 
-// دریافت دفترچه از سرور
-async function loadBooklet() {
-  try {
-    const data = await api(`/api/attempts/${attemptId}/current`);
-
-    booklet = data.booklet;
-    questions = data.questions || [];
-    answers = data.answers || {};
-    deadline = data.deadline;
-
-    currentQuestion = 0;
-
-    $("examTitle").textContent =
-      data.examTitle || "آزمون آنلاین";
-
-    $("bookletTitle").textContent =
-      booklet === 1 ? "دفترچه اول" : "دفترچه دوم";
-
-    $("bookletNumber").textContent =
-      booklet === 1 ? "دفترچه اول" : "دفترچه دوم";
-
-    $("submit").textContent =
-      booklet === 1
-        ? "ثبت دفترچه اول و ورود به دفترچه دوم"
-        : "ثبت نهایی آزمون";
-
-    renderQuestion();
-    startTimer();
-
-  } catch (error) {
-    showMessage(error.message);
-    $("questions").textContent =
-      "امکان دریافت آزمون وجود ندارد.";
-    $("submit").disabled = true;
-  }
-}
-
-// ثبت دفترچه
-async function submitBooklet(auto = false) {
+async function submitBooklet(automatic = false) {
   if (submitting) return;
 
-  if (!auto) {
-    const count = questions.filter(
-      (_, index) => answers[index] === undefined
-    ).length;
+  if (!automatic) {
+    const unanswered = questions.length - Object.keys(answers).length;
 
-    const warning = count
-      ? `${count} سؤال بی‌پاسخ داری. با این حال ثبت نهایی انجام شود؟`
-      : "پس از ثبت نهایی امکان تغییر پاسخ‌ها وجود ندارد. ادامه می‌دهی؟";
+    const message = currentBooklet === 1
+      ? `دفترچه اول ثبت شود؟ ${unanswered} سؤال بدون پاسخ دارید.`
+      : `آزمون نهایی شود؟ ${unanswered} سؤال بدون پاسخ دارید.`;
 
-    if (!confirm(warning)) return;
+    if (!confirm(message)) return;
   }
 
   submitting = true;
-  $("submit").disabled = true;
   clearInterval(timerInterval);
 
-  try {
-    await saveQueue.catch(() => {});
+  const button = document.getElementById("submitBtn");
+  button.disabled = true;
+  button.textContent = "در حال ثبت...";
 
-    const endpoint = booklet === 1
+  try {
+    await saveQueue;
+
+    const endpoint = currentBooklet === 1
       ? `/api/attempts/${attemptId}/booklet1/submit`
       : `/api/attempts/${attemptId}/booklet2/submit`;
 
-    await api(endpoint, {
+    const data = await request(endpoint, {
       method: "POST",
       body: JSON.stringify({ answers })
     });
 
-    if (booklet === 1) {
-      showMessage(
-        "دفترچه اول ثبت شد؛ دفترچه دوم در حال بارگذاری است.",
-        true
-      );
-
+    if (currentBooklet === 1) {
       submitting = false;
-      await loadBooklet();
-      $("submit").disabled = false;
-
-    } else {
-      showMessage("آزمون با موفقیت ثبت شد.", true);
-      alert("آزمون با موفقیت به پایان رسید.");
-      location.href = "/student.html";
+      await loadCurrent();
+      return;
     }
+
+    showResult({
+      ...data.result,
+      rank: data.rank
+    });
 
   } catch (error) {
     submitting = false;
-    showMessage(error.message);
-    $("submit").disabled = false;
-
-    if (deadline && new Date(deadline).getTime() > Date.now()) {
-      startTimer();
-    }
+    showError(error.message);
+  } finally {
+    button.disabled = false;
   }
 }
 
-$("previous").addEventListener("click", () => {
-  if (currentQuestion > 0) {
-    currentQuestion--;
-    renderQuestion();
+function showResult(data) {
+  clearInterval(timerInterval);
+
+  loading.hidden = true;
+  examArea.hidden = true;
+  errorArea.hidden = true;
+  resultArea.hidden = false;
+
+  document.getElementById("examTitle").textContent =
+    "نتیجه آزمون";
+
+  if (data.name || data.family) {
+    document.getElementById("resultName").textContent =
+      `${data.name || ""} ${data.family || ""}`;
   }
-});
 
-$("next").addEventListener("click", () => {
-  if (currentQuestion < questions.length - 1) {
-    currentQuestion++;
-    renderQuestion();
-  }
-});
+  document.getElementById("resultScore").textContent =
+    `${data.score ?? 0} از ۲۰`;
 
-$("submit").addEventListener("click", () => {
-  submitBooklet(false);
-});
+  document.getElementById("resultPercent").textContent =
+    `${data.percent ?? 0}٪`;
 
-loadBooklet();
+  document.getElementById("resultRank").textContent =
+    data.rank ? `رتبه ${data.rank}` : "ثبت شد";
+
+  document.getElementById("resultCorrect").textContent =
+    data.totalCorrect ?? 0;
+
+  document.getElementById("resultWrong").textContent =
+    data.totalWrong ?? 0;
+
+  document.getElementById("resultUnanswered").textContent =
+    data.totalUnanswered ?? 0;
+
+  document.getElementById("resultTotal").textContent =
+    data.totalQuestions ?? 0;
+}
+
+document.getElementById("previousBtn").addEventListener(
+  "click",
+  () => goToQuestion(currentQuestion - 1)
+);
+
+document.getElementById("nextBtn").addEventListener(
+  "click",
+  () => goToQuestion(currentQuestion + 1)
+);
+
+document.getElementById("submitBtn").addEventListener(
+  "click",
+  () => submitBooklet(false)
+);
+
+if (!attemptId) {
+  showError("شناسه آزمون پیدا نشد. از صفحه اصلی دوباره وارد شو.");
+} else {
+  loadCurrent();
+}
 </script>
 
 </body>
