@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>شرکت در آزمون | پاتوق درسی</title>
+  <title>آزمون آنلاین | پاتوق درسی</title>
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -21,6 +21,7 @@
 </header>
 
 <main class="container">
+
   <section class="panel">
     <div class="page-heading">
       <div>
@@ -52,13 +53,13 @@
   </section>
 
   <div id="message" class="message" role="status"></div>
+
 </main>
 
 <script>
 const $ = id => document.getElementById(id);
 
-const params = new URLSearchParams(location.search);
-const attemptId = params.get("attempt");
+const attemptId = new URLSearchParams(location.search).get("attempt");
 
 let booklet = 1;
 let questions = [];
@@ -66,10 +67,11 @@ let answers = {};
 let currentQuestion = 0;
 let deadline = null;
 let timerInterval = null;
-let saving = false;
+let submitting = false;
+let saveQueue = Promise.resolve();
 
 if (!attemptId) {
-  location.href = "/student.html";
+  location.replace("/student.html");
 }
 
 async function api(url, options = {}) {
@@ -82,10 +84,10 @@ async function api(url, options = {}) {
     }
   });
 
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.error || "خطای سرور");
+    throw new Error(data.error || "خطای ارتباط با سرور");
   }
 
   return data;
@@ -103,6 +105,7 @@ function renderQuestion() {
 
   if (!question) {
     $("questions").textContent = "سؤالی برای نمایش وجود ندارد.";
+    $("questionProgress").textContent = "";
     return;
   }
 
@@ -113,7 +116,8 @@ function renderQuestion() {
   wrapper.className = "question-card";
 
   const heading = document.createElement("h3");
-  heading.textContent = `${currentQuestion + 1}. ${question.text}`;
+  heading.textContent =
+    `${currentQuestion + 1}. ${question.text}`;
 
   wrapper.appendChild(heading);
 
@@ -134,18 +138,18 @@ function renderQuestion() {
       answers[currentQuestion] = index;
       renderAnswerSheet();
       updateUnanswered();
-      saveAnswers();
+      queueSave();
     });
 
     const text = document.createElement("span");
-    text.textContent = `${["الف", "ب", "ج", "د"][index]}) ${option}`;
+    text.textContent =
+      `${["الف", "ب", "ج", "د"][index]}) ${option}`;
 
     label.append(radio, text);
     options.appendChild(label);
   });
 
   wrapper.appendChild(options);
-
   $("questions").replaceChildren(wrapper);
 
   $("previous").disabled = currentQuestion === 0;
@@ -161,6 +165,7 @@ function renderAnswerSheet() {
 
   questions.forEach((_, index) => {
     const button = document.createElement("button");
+
     button.className = "answer-number";
     button.textContent = index + 1;
 
@@ -191,32 +196,33 @@ function updateUnanswered() {
     : "به همه سؤال‌ها پاسخ داده‌ای.";
 }
 
-async function saveAnswers() {
-  if (saving) return;
-  saving = true;
+// ذخیره ترتیبی پاسخ‌ها
+function queueSave() {
+  const snapshot = { ...answers };
 
-  try {
-    await api(`/api/exams/${attemptId}/answers`, {
-      method: "POST",
-      body: JSON.stringify({
-        booklet,
-        answers
-      })
+  saveQueue = saveQueue
+    .catch(() => {})
+    .then(() => api(`/api/attempts/${attemptId}/answers`, {
+      method: "PUT",
+      body: JSON.stringify({ answers: snapshot })
+    }))
+    .catch(error => {
+      showMessage("ذخیره پاسخ‌ها انجام نشد: " + error.message);
     });
-  } catch (error) {
-    showMessage("ذخیره پاسخ‌ها انجام نشد: " + error.message);
-  } finally {
-    saving = false;
-  }
+
+  return saveQueue;
 }
 
+// نمایش زمان باقی‌مانده
 function startTimer() {
   clearInterval(timerInterval);
 
   function tick() {
     const remaining = Math.max(
       0,
-      Math.floor((new Date(deadline).getTime() - Date.now()) / 1000)
+      Math.floor(
+        (new Date(deadline).getTime() - Date.now()) / 1000
+      )
     );
 
     const minutes = Math.floor(remaining / 60);
@@ -235,31 +241,46 @@ function startTimer() {
   timerInterval = setInterval(tick, 1000);
 }
 
+// دریافت دفترچه از سرور
 async function loadBooklet() {
   try {
-    const data = await api(`/api/exams/${attemptId}/current`);
+    const data = await api(`/api/attempts/${attemptId}/current`);
 
     booklet = data.booklet;
     questions = data.questions || [];
     answers = data.answers || {};
     deadline = data.deadline;
 
-    $("examTitle").textContent = data.examTitle || "آزمون";
-    $("bookletTitle").textContent = `دفترچه ${booklet}`;
+    currentQuestion = 0;
+
+    $("examTitle").textContent =
+      data.examTitle || "آزمون آنلاین";
+
+    $("bookletTitle").textContent =
+      booklet === 1 ? "دفترچه اول" : "دفترچه دوم";
+
     $("bookletNumber").textContent =
       booklet === 1 ? "دفترچه اول" : "دفترچه دوم";
+
+    $("submit").textContent =
+      booklet === 1
+        ? "ثبت دفترچه اول و ورود به دفترچه دوم"
+        : "ثبت نهایی آزمون";
 
     renderQuestion();
     startTimer();
 
   } catch (error) {
     showMessage(error.message);
-    $("questions").textContent = "امکان دریافت آزمون وجود ندارد.";
+    $("questions").textContent =
+      "امکان دریافت آزمون وجود ندارد.";
+    $("submit").disabled = true;
   }
 }
 
+// ثبت دفترچه
 async function submitBooklet(auto = false) {
-  if ($("submit").disabled) return;
+  if (submitting) return;
 
   if (!auto) {
     const count = questions.filter(
@@ -268,38 +289,51 @@ async function submitBooklet(auto = false) {
 
     const warning = count
       ? `${count} سؤال بی‌پاسخ داری. با این حال ثبت نهایی انجام شود؟`
-      : "پس از ثبت نهایی، امکان تغییر پاسخ‌ها وجود ندارد. ادامه می‌دهی؟";
+      : "پس از ثبت نهایی امکان تغییر پاسخ‌ها وجود ندارد. ادامه می‌دهی؟";
 
     if (!confirm(warning)) return;
   }
 
+  submitting = true;
   $("submit").disabled = true;
   clearInterval(timerInterval);
 
   try {
-    await saveAnswers();
+    await saveQueue.catch(() => {});
 
     const endpoint = booklet === 1
-      ? `/api/exams/${attemptId}/booklet1/submit`
-      : `/api/exams/${attemptId}/booklet2/submit`;
+      ? `/api/attempts/${attemptId}/booklet1/submit`
+      : `/api/attempts/${attemptId}/booklet2/submit`;
 
-    const result = await api(endpoint, {
+    await api(endpoint, {
       method: "POST",
       body: JSON.stringify({ answers })
     });
 
     if (booklet === 1) {
-      alert("دفترچه اول ثبت شد. وارد دفترچه دوم می‌شوی.");
+      showMessage(
+        "دفترچه اول ثبت شد؛ دفترچه دوم در حال بارگذاری است.",
+        true
+      );
+
+      submitting = false;
       await loadBooklet();
       $("submit").disabled = false;
+
     } else {
+      showMessage("آزمون با موفقیت ثبت شد.", true);
       alert("آزمون با موفقیت به پایان رسید.");
       location.href = "/student.html";
     }
 
   } catch (error) {
+    submitting = false;
     showMessage(error.message);
     $("submit").disabled = false;
+
+    if (deadline && new Date(deadline).getTime() > Date.now()) {
+      startTimer();
+    }
   }
 }
 
@@ -317,7 +351,9 @@ $("next").addEventListener("click", () => {
   }
 });
 
-$("submit").addEventListener("click", () => submitBooklet(false));
+$("submit").addEventListener("click", () => {
+  submitBooklet(false);
+});
 
 loadBooklet();
 </script>
