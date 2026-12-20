@@ -8,15 +8,20 @@ const { Pool } = require("pg");
 const bcrypt = require("bcryptjs");
 const helmet = require("helmet");
 const path = require("path");
-const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 10000;
 
-if (!process.env.DATABASE_URL ||
-    !process.env.SESSION_SECRET ||
-    !process.env.ADMIN_PASSWORD) {
-  throw new Error("DATABASE_URL، SESSION_SECRET و ADMIN_PASSWORD الزامی هستند.");
+const REQUIRED_ENV = [
+  "DATABASE_URL",
+  "SESSION_SECRET",
+  "ADMIN_PASSWORD"
+];
+
+for (const key of REQUIRED_ENV) {
+  if (!process.env[key]) {
+    throw new Error(`متغیر محیطی ${key} تنظیم نشده است.`);
+  }
 }
 
 const pool = new Pool({
@@ -25,6 +30,9 @@ const pool = new Pool({
     ? false
     : { rejectUnauthorized: false }
 });
+
+const BOOKLET1_MINUTES = 60;
+const BOOKLET2_MINUTES = 25;
 
 app.use(helmet({
   contentSecurityPolicy: false
@@ -53,47 +61,155 @@ app.use(session({
 app.use(express.static(path.join(__dirname, "public")));
 
 function asyncRoute(fn) {
-  return (req, res, next) =>
+  return (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
+  };
 }
 
 function requireAdmin(req, res, next) {
   if (!req.session.isAdmin) {
-    return res.status(401).json({ error: "ابتدا وارد پنل مدیریت شوید." });
+    return res.status(401).json({
+      error: "ابتدا وارد پنل مدیریت شوید."
+    });
   }
   next();
 }
 
 function requireStudent(req, res, next) {
   if (!req.session.studentId) {
-    return res.status(401).json({ error: "ابتدا وارد حساب شوید." });
+    return res.status(401).json({
+      error: "ابتدا وارد حساب کاربری شوید."
+    });
   }
   next();
 }
 
-function cleanQuestion(q) {
+function cleanQuestion(question) {
   return {
-    text: q.text,
-    options: q.options
+    text: question.text,
+    options: question.options
   };
 }
 
 function validBooklet(booklet) {
-  return booklet &&
+  return Boolean(
+    booklet &&
     Array.isArray(booklet.questions) &&
     booklet.questions.length > 0 &&
     booklet.questions.every(q =>
+      q &&
       typeof q.text === "string" &&
+      q.text.trim().length > 0 &&
       Array.isArray(q.options) &&
       q.options.length === 4 &&
       q.options.every(o => typeof o === "string") &&
       Number.isInteger(q.answer) &&
       q.answer >= 0 &&
       q.answer <= 3
-    );
+    )
+  );
 }
 
-// راه‌اندازی پایگاه داده
+function validateAnswers(answers, questions) {
+  if (
+    !answers ||
+    typeof answers !== "object" ||
+    Array.isArray(answers)
+  ) {
+    return false;
+  }
+
+  for (const [key, value] of Object.entries(answers)) {
+    if (!/^\d+$/.test(key)) return false;
+
+    const index = Number(key);
+
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= questions.length ||
+      !Number.isInteger(Number(value)) ||
+      Number(value) < 0 ||
+      Number(value) > 3
+    ) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function gradeBooklet(questions, answers = {}) {
+  let correct = 0;
+  let wrong = 0;
+  let unanswered = 0;
+
+  const details = questions.map((question, index) => {
+    const given = answers[index];
+    let status = "unanswered";
+
+    if (given === undefined || given === null || given === "") {
+      unanswered++;
+    } else if (Number(given) === Number(question.answer)) {
+      correct++;
+      status = "correct";
+    } else {
+      wrong++;
+      status = "wrong";
+    }
+
+    return {
+      question: index + 1,
+      selected: given === undefined ? null : Number(given),
+      correctAnswer: question.answer,
+      status
+    };
+  });
+
+  return {
+    correct,
+    wrong,
+    unanswered,
+    total: questions.length,
+    percent: questions.length
+      ? Number((correct / questions.length * 100).toFixed(2))
+      : 0,
+    details
+  };
+}
+
+function calculateFinalResult(booklet1, booklet2, result1, result2) {
+  const totalCorrect =
+    (result1?.correct || 0) + (result2?.correct || 0);
+
+  const totalWrong =
+    (result1?.wrong || 0) + (result2?.wrong || 0);
+
+  const totalUnanswered =
+    (result1?.unanswered || 0) + (result2?.unanswered || 0);
+
+  const totalQuestions =
+    booklet1.length + booklet2.length;
+
+  const percent = totalQuestions
+    ? Number((totalCorrect / totalQuestions * 100).toFixed(2))
+    : 0;
+
+  return {
+    totalCorrect,
+    totalWrong,
+    totalUnanswered,
+    totalQuestions,
+    percent,
+    score: Number((percent * 20 / 100).toFixed(2))
+  };
+}
+
+function makeDeadline(minutes) {
+  return new Date(Date.now() + minutes * 60 * 1000);
+}
+
+// ساخت پایگاه داده
 async function initializeDatabase() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS students (
@@ -153,33 +269,72 @@ async function initializeDatabase() {
   console.log("Database initialized.");
 }
 
-// ورود مدیر
-app.post("/api/admin/login", (req, res) => {
-  if (typeof req.body.password !== "string" ||
-      req.body.password !== process.env.ADMIN_PASSWORD) {
-    return res.status(401).json({ error: "رمز مدیریت اشتباه است." });
+// ورود مدیریت
+app.post("/api/admin/login", asyncRoute(async (req, res) => {
+  const password = req.body.password;
+
+  if (
+    typeof password !== "string" ||
+    password !== process.env.ADMIN_PASSWORD
+  ) {
+    return res.status(401).json({
+      error: "رمز مدیریت اشتباه است."
+    });
   }
 
-  req.session.isAdmin = true;
-  res.json({ success: true });
-});
+  req.session.regenerate(error => {
+    if (error) {
+      return res.status(500).json({
+        error: "خطا در ایجاد نشست مدیریت."
+      });
+    }
+
+    req.session.isAdmin = true;
+
+    req.session.save(saveError => {
+      if (saveError) {
+        return res.status(500).json({
+          error: "ذخیره نشست انجام نشد."
+        });
+      }
+
+      res.json({ success: true });
+    });
+  });
+}));
 
 app.post("/api/admin/logout", requireAdmin, (req, res) => {
-  req.session.destroy(() => res.json({ success: true }));
+  req.session.destroy(() => {
+    res.json({ success: true });
+  });
 });
 
-// ثبت‌نام دانش‌آموز
+// ثبت نام دانش آموز
 app.post("/api/student/register", asyncRoute(async (req, res) => {
   const { name, family, username, password } = req.body;
 
   if (![name, family, username, password].every(
-    v => typeof v === "string" && v.trim()
+    value => typeof value === "string" && value.trim()
   )) {
-    return res.status(400).json({ error: "تمام اطلاعات را وارد کنید." });
+    return res.status(400).json({
+      error: "تمام اطلاعات را وارد کنید."
+    });
+  }
+
+  if (
+    name.trim().length > 80 ||
+    family.trim().length > 80 ||
+    username.trim().length > 40
+  ) {
+    return res.status(400).json({
+      error: "طول اطلاعات واردشده بیش از حد مجاز است."
+    });
   }
 
   if (password.length < 8) {
-    return res.status(400).json({ error: "رمز عبور باید حداقل ۸ کاراکتر باشد." });
+    return res.status(400).json({
+      error: "رمز عبور باید حداقل ۸ کاراکتر باشد."
+    });
   }
 
   const hash = await bcrypt.hash(password, 12);
@@ -189,22 +344,36 @@ app.post("/api/student/register", asyncRoute(async (req, res) => {
       `INSERT INTO students(name,family,username,password_hash)
        VALUES($1,$2,$3,$4)
        RETURNING id,name,family,username`,
-      [name.trim(), family.trim(), username.trim().toLowerCase(), hash]
+      [
+        name.trim(),
+        family.trim(),
+        username.trim().toLowerCase(),
+        hash
+      ]
     );
 
     req.session.studentId = result.rows[0].id;
-    res.json({ success: true, student: result.rows[0] });
+
+    res.json({
+      success: true,
+      student: result.rows[0]
+    });
   } catch (error) {
     if (error.code === "23505") {
-      return res.status(409).json({ error: "نام کاربری تکراری است." });
+      return res.status(409).json({
+        error: "این نام کاربری قبلاً ثبت شده است."
+      });
     }
     throw error;
   }
 }));
 
-// ورود دانش‌آموز
+// ورود دانش آموز
 app.post("/api/student/login", asyncRoute(async (req, res) => {
-  const username = String(req.body.username || "").trim().toLowerCase();
+  const username = String(req.body.username || "")
+    .trim()
+    .toLowerCase();
+
   const password = String(req.body.password || "");
 
   const result = await pool.query(
@@ -212,9 +381,16 @@ app.post("/api/student/login", asyncRoute(async (req, res) => {
     [username]
   );
 
-  if (!result.rowCount ||
-      !(await bcrypt.compare(password, result.rows[0].password_hash))) {
-    return res.status(401).json({ error: "نام کاربری یا رمز اشتباه است." });
+  if (
+    !result.rowCount ||
+    !(await bcrypt.compare(
+      password,
+      result.rows[0].password_hash
+    ))
+  ) {
+    return res.status(401).json({
+      error: "نام کاربری یا رمز عبور اشتباه است."
+    });
   }
 
   req.session.studentId = result.rows[0].id;
@@ -231,22 +407,28 @@ app.post("/api/student/login", asyncRoute(async (req, res) => {
 
 app.get("/api/student/me", requireStudent, asyncRoute(async (req, res) => {
   const result = await pool.query(
-    "SELECT id,name,family,username FROM students WHERE id=$1",
+    `SELECT id,name,family,username
+     FROM students
+     WHERE id=$1`,
     [req.session.studentId]
   );
 
   if (!result.rowCount) {
-    return res.status(404).json({ error: "حساب پیدا نشد." });
+    return res.status(404).json({
+      error: "حساب کاربری پیدا نشد."
+    });
   }
 
   res.json(result.rows[0]);
 }));
 
 app.post("/api/student/logout", requireStudent, (req, res) => {
-  req.session.destroy(() => res.json({ success: true }));
+  req.session.destroy(() => {
+    res.json({ success: true });
+  });
 });
 
-// ساخت آزمون دو دفترچه‌ای
+// ساخت آزمون
 app.post("/api/admin/exams", requireAdmin, asyncRoute(async (req, res) => {
   const {
     title,
@@ -257,7 +439,12 @@ app.post("/api/admin/exams", requireAdmin, asyncRoute(async (req, res) => {
     booklet2
   } = req.body;
 
-  if (!title || !validBooklet(booklet1) || !validBooklet(booklet2)) {
+  if (
+    typeof title !== "string" ||
+    !title.trim() ||
+    !validBooklet(booklet1) ||
+    !validBooklet(booklet2)
+  ) {
     return res.status(400).json({
       error: "عنوان و سؤالات معتبر هر دو دفترچه الزامی است."
     });
@@ -265,9 +452,17 @@ app.post("/api/admin/exams", requireAdmin, asyncRoute(async (req, res) => {
 
   const result = await pool.query(
     `INSERT INTO exams
-    (title,description,start_at,entry_deadline,booklet1,booklet2,
-     booklet1_duration,booklet2_duration)
-    VALUES($1,$2,$3,$4,$5,$6,60,25)
+    (
+      title,
+      description,
+      start_at,
+      entry_deadline,
+      booklet1,
+      booklet2,
+      booklet1_duration,
+      booklet2_duration
+    )
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8)
     RETURNING id,title,status,booklet1_duration,booklet2_duration`,
     [
       title.trim(),
@@ -275,18 +470,29 @@ app.post("/api/admin/exams", requireAdmin, asyncRoute(async (req, res) => {
       start_at || null,
       entry_deadline || null,
       JSON.stringify(booklet1),
-      JSON.stringify(booklet2)
+      JSON.stringify(booklet2),
+      BOOKLET1_MINUTES,
+      BOOKLET2_MINUTES
     ]
   );
 
-  res.json({ success: true, exam: result.rows[0] });
+  res.json({
+    success: true,
+    exam: result.rows[0]
+  });
 }));
 
-// فهرست آزمون‌ها
+// فهرست آزمون‌های فعال برای دانش‌آموز
 app.get("/api/exams", requireStudent, asyncRoute(async (req, res) => {
   const result = await pool.query(
-    `SELECT id,title,description,start_at,entry_deadline,
-      booklet1_duration,booklet2_duration
+    `SELECT
+      id,
+      title,
+      description,
+      start_at,
+      entry_deadline,
+      booklet1_duration,
+      booklet2_duration
      FROM exams
      WHERE status='active'
      ORDER BY start_at NULLS FIRST`
@@ -300,197 +506,365 @@ app.patch("/api/admin/exams/:id/status", requireAdmin, asyncRoute(async (req, re
   const status = req.body.status;
 
   if (!["active", "inactive", "cancelled"].includes(status)) {
-    return res.status(400).json({ error: "وضعیت نامعتبر است." });
+    return res.status(400).json({
+      error: "وضعیت آزمون معتبر نیست."
+    });
   }
 
   const result = await pool.query(
-    "UPDATE exams SET status=$1 WHERE id=$2 RETURNING id,status",
+    `UPDATE exams
+     SET status=$1
+     WHERE id=$2
+     RETURNING id,status`,
     [status, req.params.id]
   );
 
   if (!result.rowCount) {
-    return res.status(404).json({ error: "آزمون پیدا نشد." });
+    return res.status(404).json({
+      error: "آزمون پیدا نشد."
+    });
   }
-
-  res.json({ success: true });
-}));
-
-// دریافت اطلاعات امن دفترچه
-app.get("/api/attempts/:id/current", requireStudent, asyncRoute(async (req, res) => {
-  const result = await pool.query(
-    `SELECT a.*,e.booklet1,e.booklet2
-     FROM exam_attempts a
-     JOIN exams e ON e.id=a.exam_id
-     WHERE a.id=$1 AND a.student_id=$2`,
-    [req.params.id, req.session.studentId]
-  );
-
-  if (!result.rowCount) {
-    return res.status(404).json({ error: "آزمون پیدا نشد." });
-  }
-
-  const a = result.rows[0];
-
-  if (a.submitted_at) {
-    return res.status(409).json({ error: "آزمون تحویل شده است." });
-  }
-
-  const booklet = a.current_booklet;
-  const deadline = booklet === 1 ? a.booklet1_deadline : a.booklet2_deadline;
-
-  if (!deadline) {
-    return res.status(409).json({ error: "این دفترچه هنوز شروع نشده است." });
-  }
-
-  const questions = booklet === 1 ? a.booklet1 : a.booklet2;
-  const answers = booklet === 1 ? a.booklet1_answers : a.booklet2_answers;
 
   res.json({
-    attemptId: a.id,
-    booklet,
-    deadline,
-    serverTime: new Date(),
-    questions: questions.map((q, index) => ({
-      index,
-      ...cleanQuestion(q)
-    })),
-    answers
+    success: true,
+    exam: result.rows[0]
   });
 }));
 
-// شروع آزمون و دفترچه اول
+// شروع آزمون
 app.post("/api/exams/:id/start", requireStudent, asyncRoute(async (req, res) => {
   const examResult = await pool.query(
-    "SELECT * FROM exams WHERE id=$1 AND status='active'",
+    `SELECT *
+     FROM exams
+     WHERE id=$1 AND status='active'`,
     [req.params.id]
   );
 
   if (!examResult.rowCount) {
-    return res.status(404).json({ error: "آزمون فعال نیست." });
+    return res.status(404).json({
+      error: "آزمون فعال نیست."
+    });
   }
 
   const exam = examResult.rows[0];
   const now = new Date();
 
   if (exam.start_at && now < new Date(exam.start_at)) {
-    return res.status(403).json({ error: "هنوز زمان شروع آزمون نرسیده است." });
-  }
-
-  if (exam.entry_deadline && now > new Date(exam.entry_deadline)) {
-    return res.status(403).json({ error: "مهلت ورود به آزمون تمام شده است." });
-  }
-
-  let attempt = await pool.query(
-    "SELECT * FROM exam_attempts WHERE exam_id=$1 AND student_id=$2",
-    [exam.id, req.session.studentId]
-  );
-
-  if (attempt.rowCount) {
-    const a = attempt.rows[0];
-
-    if (a.submitted_at) {
-      return res.status(409).json({ error: "این آزمون قبلاً تحویل شده است." });
-    }
-
-    return res.json({
-      attemptId: a.id,
-      currentBooklet: a.current_booklet
+    return res.status(403).json({
+      error: "هنوز زمان شروع آزمون نرسیده است."
     });
   }
 
-  const deadline = new Date(now.getTime() + 60 * 60 * 1000);
+  if (
+    exam.entry_deadline &&
+    now > new Date(exam.entry_deadline)
+  ) {
+    return res.status(403).json({
+      error: "مهلت ورود به آزمون تمام شده است."
+    });
+  }
 
-  attempt = await pool.query(
-    `INSERT INTO exam_attempts
-     (exam_id,student_id,current_booklet,booklet1_started_at,booklet1_deadline)
-     VALUES($1,$2,1,NOW(),$3)
-     RETURNING id,current_booklet,booklet1_deadline`,
-    [exam.id, req.session.studentId, deadline]
+  const existing = await pool.query(
+    `SELECT id,current_booklet,submitted_at
+     FROM exam_attempts
+     WHERE exam_id=$1 AND student_id=$2`,
+    [exam.id, req.session.studentId]
   );
 
-  res.json({
-    attemptId: attempt.rows[0].id,
-    currentBooklet: 1,
-    deadline: attempt.rows[0].booklet1_deadline
-  });
+  if (existing.rowCount) {
+    const attempt = existing.rows[0];
+
+    if (attempt.submitted_at) {
+      return res.status(409).json({
+        error: "این آزمون قبلاً تحویل داده شده است."
+      });
+    }
+
+    return res.json({
+      attemptId: attempt.id,
+      currentBooklet: attempt.current_booklet
+    });
+  }
+
+  const deadline = makeDeadline(
+    Number(exam.booklet1_duration || BOOKLET1_MINUTES)
+  );
+
+  try {
+    const inserted = await pool.query(
+      `INSERT INTO exam_attempts
+      (
+        exam_id,
+        student_id,
+        current_booklet,
+        booklet1_started_at,
+        booklet1_deadline
+      )
+      VALUES($1,$2,1,NOW(),$3)
+      RETURNING id,current_booklet,booklet1_deadline`,
+      [exam.id, req.session.studentId, deadline]
+    );
+
+    res.json({
+      attemptId: inserted.rows[0].id,
+      currentBooklet: 1,
+      deadline: inserted.rows[0].booklet1_deadline
+    });
+  } catch (error) {
+    if (error.code === "23505") {
+      const existingAttempt = await pool.query(
+        `SELECT id,current_booklet
+         FROM exam_attempts
+         WHERE exam_id=$1 AND student_id=$2`,
+        [exam.id, req.session.studentId]
+      );
+
+      return res.json({
+        attemptId: existingAttempt.rows[0].id,
+        currentBooklet: existingAttempt.rows[0].current_booklet
+      });
+    }
+
+    throw error;
+  }
+}));
+
+// نهایی کردن خودکار آزمون پس از اتمام دفترچه دوم
+async function finalizeAttempt(client, attempt) {
+  if (attempt.submitted_at) return;
+
+  const result2 = gradeBooklet(
+    attempt.booklet2,
+    attempt.booklet2_answers || {}
+  );
+
+  await client.query(
+    `UPDATE exam_attempts
+     SET booklet2_result=$1,
+         submitted_at=NOW()
+     WHERE id=$2 AND submitted_at IS NULL`,
+    [JSON.stringify(result2), attempt.id]
+  );
+}
+
+// دریافت دفترچه فعلی
+app.get("/api/attempts/:id/current", requireStudent, asyncRoute(async (req, res) => {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const result = await client.query(
+      `SELECT
+        a.*,
+        e.title,
+        e.booklet1,
+        e.booklet2,
+        e.booklet1_duration,
+        e.booklet2_duration
+       FROM exam_attempts a
+       JOIN exams e ON e.id=a.exam_id
+       WHERE a.id=$1 AND a.student_id=$2
+       FOR UPDATE`,
+      [req.params.id, req.session.studentId]
+    );
+
+    if (!result.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({
+        error: "آزمون پیدا نشد."
+      });
+    }
+
+    const a = result.rows[0];
+
+    if (a.submitted_at) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        error: "آزمون قبلاً تحویل شده است."
+      });
+    }
+
+    let booklet = a.current_booklet;
+    let deadline = booklet === 1
+      ? a.booklet1_deadline
+      : a.booklet2_deadline;
+
+    // اگر دفترچه اول تمام شده باشد، دفترچه دوم آغاز می‌شود.
+    if (
+      booklet === 1 &&
+      deadline &&
+      new Date(deadline).getTime() <= Date.now()
+    ) {
+      const result1 = gradeBooklet(
+        a.booklet1,
+        a.booklet1_answers || {}
+      );
+
+      deadline = makeDeadline(
+        Number(a.booklet2_duration || BOOKLET2_MINUTES)
+      );
+
+      await client.query(
+        `UPDATE exam_attempts
+         SET booklet1_result=$1,
+             current_booklet=2,
+             booklet2_started_at=NOW(),
+             booklet2_deadline=$2
+         WHERE id=$3`,
+        [
+          JSON.stringify(result1),
+          deadline,
+          a.id
+        ]
+      );
+
+      booklet = 2;
+    }
+
+    // اگر دفترچه دوم هم تمام شده باشد، آزمون بسته می‌شود.
+    if (
+      booklet === 2 &&
+      deadline &&
+      new Date(deadline).getTime() <= Date.now()
+    ) {
+      await finalizeAttempt(client, a);
+
+      await client.query("COMMIT");
+
+      return res.status(409).json({
+        error: "زمان آزمون به پایان رسیده است. آزمون ثبت شد."
+      });
+    }
+
+    await client.query("COMMIT");
+
+    const questions = booklet === 1
+      ? a.booklet1
+      : a.booklet2;
+
+    const answers = booklet === 1
+      ? a.booklet1_answers
+      : a.booklet2_answers;
+
+    const currentDeadline = booklet === 1
+      ? a.booklet1_deadline
+      : (
+          a.booklet2_deadline &&
+          new Date(a.booklet2_deadline).getTime() > Date.now()
+            ? a.booklet2_deadline
+            : deadline
+        );
+
+    res.json({
+      attemptId: a.id,
+      examTitle: a.title,
+      booklet,
+      deadline: currentDeadline,
+      serverTime: new Date(),
+      questions: questions.map((q, index) => ({
+        index,
+        ...cleanQuestion(q)
+      })),
+      answers: booklet === 1 ? answers : (
+        booklet === 2 && a.current_booklet === 2
+          ? a.booklet2_answers
+          : {}
+      )
+    });
+
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
 }));
 
 // ذخیره خودکار پاسخ‌ها
 app.put("/api/attempts/:id/answers", requireStudent, asyncRoute(async (req, res) => {
   const { answers } = req.body;
 
-  if (!answers || typeof answers !== "object" || Array.isArray(answers)) {
-    return res.status(400).json({ error: "پاسخ‌ها معتبر نیستند." });
-  }
+  const client = await pool.connect();
 
-  const result = await pool.query(
-    `UPDATE exam_attempts
-     SET booklet1_answers =
-       CASE WHEN current_booklet=1 THEN $1 ELSE booklet1_answers END,
-         booklet2_answers =
-       CASE WHEN current_booklet=2 THEN $1 ELSE booklet2_answers END
-     WHERE id=$2 AND student_id=$3 AND submitted_at IS NULL
-       AND (
-         (current_booklet=1 AND booklet1_deadline>NOW())
-         OR
-         (current_booklet=2 AND booklet2_deadline>NOW())
-       )
-     RETURNING id`,
-    [
-      JSON.stringify(answers),
-      req.params.id,
-      req.session.studentId
-    ]
-  );
+  try {
+    await client.query("BEGIN");
 
-  if (!result.rowCount) {
-    return res.status(403).json({ error: "زمان ذخیره پاسخ به پایان رسیده است." });
-  }
+    const result = await client.query(
+      `SELECT
+        a.*,
+        e.booklet1,
+        e.booklet2
+       FROM exam_attempts a
+       JOIN exams e ON e.id=a.exam_id
+       WHERE a.id=$1 AND a.student_id=$2
+       FOR UPDATE`,
+      [req.params.id, req.session.studentId]
+    );
 
-  res.json({ success: true, savedAt: new Date() });
-}));
-
-// تصحیح یک دفترچه
-function gradeBooklet(questions, answers) {
-  let correct = 0;
-  let wrong = 0;
-  let unanswered = 0;
-
-  const details = questions.map((q, index) => {
-    const given = answers[index];
-    let status = "unanswered";
-
-    if (given === undefined || given === null || given === "") {
-      unanswered++;
-    } else if (Number(given) === Number(q.answer)) {
-      correct++;
-      status = "correct";
-    } else {
-      wrong++;
-      status = "wrong";
+    if (!result.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({
+        error: "آزمون پیدا نشد."
+      });
     }
 
-    return {
-      question: index + 1,
-      selected: given === undefined ? null : Number(given),
-      correctAnswer: q.answer,
-      status
-    };
-  });
+    const a = result.rows[0];
 
-  return {
-    correct,
-    wrong,
-    unanswered,
-    total: questions.length,
-    percent: questions.length
-      ? Number((correct / questions.length * 100).toFixed(2))
-      : 0,
-    details
-  };
-}
+    if (a.submitted_at) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({
+        error: "آزمون تحویل شده است."
+      });
+    }
 
-// تحویل دفترچه اول و شروع دفترچه دوم
+    const booklet = a.current_booklet;
+    const questions = booklet === 1 ? a.booklet1 : a.booklet2;
+    const deadline = booklet === 1
+      ? a.booklet1_deadline
+      : a.booklet2_deadline;
+
+    if (!deadline || new Date(deadline).getTime() <= Date.now()) {
+      await client.query("ROLLBACK");
+      return res.status(403).json({
+        error: "زمان ذخیره پاسخ‌ها به پایان رسیده است."
+      });
+    }
+
+    if (!validateAnswers(answers, questions)) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({
+        error: "ساختار پاسخ‌ها معتبر نیست."
+      });
+    }
+
+    const column = booklet === 1
+      ? "booklet1_answers"
+      : "booklet2_answers";
+
+    await client.query(
+      `UPDATE exam_attempts
+       SET ${column}=$1
+       WHERE id=$2`,
+      [JSON.stringify(answers), a.id]
+    );
+
+    await client.query("COMMIT");
+
+    res.json({
+      success: true,
+      savedAt: new Date()
+    });
+
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+// ثبت دفترچه اول و شروع دفترچه دوم
 app.post("/api/attempts/:id/booklet1/submit", requireStudent, asyncRoute(async (req, res) => {
   const client = await pool.connect();
 
@@ -498,209 +872,90 @@ app.post("/api/attempts/:id/booklet1/submit", requireStudent, asyncRoute(async (
     await client.query("BEGIN");
 
     const result = await client.query(
-      `SELECT a.*,e.booklet1,e.booklet2
-       FROM exam_attempts a JOIN exams e ON e.id=a.exam_id
-       WHERE a.id=$1 AND a.student_id=$2
+      `SELECT
+        a.*,
+        e.booklet1,
+        e.booklet2,
+        e.booklet2_duration
+       FROM exam_attempts a
+       JOIN exams e ON e.id=a.exam_id
+       WHERE a.id = $1
+         AND a.student_id = $2
        FOR UPDATE`,
-      [req.params.id, req.session.studentId]
+      [attemptId, req.session.studentId]
     );
 
-    if (!result.rowCount) throw new Error("آزمون پیدا نشد.");
-
-    const a = result.rows[0];
-
-    if (a.submitted_at || a.current_booklet !== 1) {
-      throw new Error("وضعیت دفترچه معتبر نیست.");
+    if (result.rows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "آزمون پیدا نشد." });
     }
 
-    const answers = req.body.answers || a.booklet1_answers || {};
-    const graded = gradeBooklet(a.booklet1, answers);
+    const attempt = result.rows[0];
+
+    if (attempt.status === "completed") {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "این آزمون قبلاً تکمیل شده است." });
+    }
 
     const now = new Date();
-    const deadline = new Date(now.getTime() + 25 * 60 * 1000);
+    let booklet = Number(attempt.current_booklet);
 
-    await client.query(
-      `UPDATE exam_attempts
-       SET booklet1_answers=$1,
-           booklet1_result=$2,
-           current_booklet=2,
-           booklet2_started_at=NOW(),
-           booklet2_deadline=$3
-       WHERE id=$4`,
-      [
-        JSON.stringify(answers),
-        JSON.stringify(graded),
-        deadline,
-        a.id
-      ]
-    );
+    if (booklet === 1 && new Date(attempt.booklet1_deadline) <= now) {
+      const result1 = gradeBooklet(
+        attempt.booklet1,
+        attempt.booklet1_answers || {}
+      );
 
-    await client.query("COMMIT");
+      const deadline2 = new Date(
+        now.getTime() + Number(attempt.booklet2_duration || 25) * 60 * 1000
+      );
 
-    res.json({
-      success: true,
-      booklet1Result: graded,
-      currentBooklet: 2,
-      booklet2Deadline: deadline
-    });
-  } catch (error) {
-    await client.query("ROLLBACK");
-    res.status(400).json({ error: error.message });
-  } finally {
-    client.release();
-  }
-}));
+      await client.query(
+        `UPDATE exam_attempts
+         SET booklet1_result = $1,
+             current_booklet = 2,
+             booklet2_started_at = $2,
+             booklet2_deadline = $3
+         WHERE id = $4`,
+        [JSON.stringify(result1), now, deadline2, attemptId]
+      );
 
-// تحویل نهایی دفترچه دوم و کل آزمون
-app.post("/api/attempts/:id/booklet2/submit", requireStudent, asyncRoute(async (req, res) => {
-  const client = await pool.connect();
-
-  try {
-    await client.query("BEGIN");
-
-    const result = await client.query(
-      `SELECT a.*,e.booklet1,e.booklet2
-       FROM exam_attempts a JOIN exams e ON e.id=a.exam_id
-       WHERE a.id=$1 AND a.student_id=$2
-       FOR UPDATE`,
-      [req.params.id, req.session.studentId]
-    );
-
-    if (!result.rowCount) throw new Error("آزمون پیدا نشد.");
-
-    const a = result.rows[0];
-
-    if (a.submitted_at || a.current_booklet !== 2) {
-      throw new Error("وضعیت دفترچه معتبر نیست.");
+      booklet = 2;
     }
 
-    const answers = req.body.answers || a.booklet2_answers || {};
-    const graded = gradeBooklet(a.booklet2, answers);
+    if (booklet === 2 && new Date(attempt.booklet2_deadline) <= now) {
+      const result2 = gradeBooklet(
+        attempt.booklet2,
+        attempt.booklet2_answers || {}
+      );
 
-    await client.query(
-      `UPDATE exam_attempts
-       SET booklet2_answers=$1,
-           booklet2_result=$2,
-           submitted_at=NOW()
-       WHERE id=$3`,
-      [JSON.stringify(answers), JSON.stringify(graded), a.id]
-    );
+      await client.query(
+        `UPDATE exam_attempts
+         SET booklet2_result = $1,
+             status = 'completed',
+             completed_at = $2
+         WHERE id = $3`,
+        [JSON.stringify(result2), now, attemptId]
+      );
+
+      await client.query("COMMIT");
+      return res.status(400).json({
+        error: "زمان آزمون به پایان رسیده است.",
+        completed: true
+      });
+    }
 
     await client.query("COMMIT");
 
-    const totalCorrect =
-      (a.booklet1_result?.correct || 0) + graded.correct;
-
-    const totalQuestions = a.booklet1.length + a.booklet2.length;
-
-    const score = totalQuestions
-      ? Number((totalCorrect / totalQuestions * 20).toFixed(2))
-      : 0;
-
     res.json({
       success: true,
-      booklet1: a.booklet1_result,
-      booklet2: graded,
-      totalCorrect,
-      totalWrong:
-        (a.booklet1_result?.wrong || 0) + graded.wrong,
-      totalUnanswered:
-        (a.booklet1_result?.unanswered || 0) + graded.unanswered,
-      totalQuestions,
-      score,
-      percent: totalQuestions
-        ? Number((totalCorrect / totalQuestions * 100).toFixed(2))
-        : 0
+      message: "وضعیت آزمون بررسی شد.",
+      booklet
     });
   } catch (error) {
-    await client.query("ROLLBACK");
-    res.status(400).json({ error: error.message });
+    await client.query("ROLLBACK").catch(() => {});
+    console.error("Exam processing error:", error);
+    res.status(500).json({ error: "خطا در پردازش آزمون." });
   } finally {
     client.release();
   }
-}));
-
-// کارنامه دانش‌آموز و رتبه
-app.get("/api/student/results", requireStudent, asyncRoute(async (req, res) => {
-  const result = await pool.query(
-    `SELECT
-      e.id AS exam_id,
-      e.title,
-      a.booklet1_result,
-      a.booklet2_result,
-      a.submitted_at,
-      RANK() OVER (
-        PARTITION BY a.exam_id
-        ORDER BY
-          (
-            COALESCE((a.booklet1_result->>'correct')::int,0) +
-            COALESCE((a.booklet2_result->>'correct')::int,0)
-          ) DESC,
-          a.submitted_at ASC
-      ) AS rank
-     FROM exam_attempts a
-     JOIN exams e ON e.id=a.exam_id
-     WHERE a.student_id=$1 AND a.submitted_at IS NOT NULL
-     ORDER BY a.submitted_at DESC`,
-    [req.session.studentId]
-  );
-
-  res.json(result.rows);
-}));
-
-// فهرست شرکت‌کنندگان و نتایج مدیر
-app.get("/api/admin/results", requireAdmin, asyncRoute(async (req, res) => {
-  const result = await pool.query(
-    `SELECT
-      e.title,
-      s.name,
-      s.family,
-      s.username,
-      a.booklet1_result,
-      a.booklet2_result,
-      a.submitted_at,
-      RANK() OVER (
-        PARTITION BY a.exam_id
-        ORDER BY
-          (
-            COALESCE((a.booklet1_result->>'correct')::int,0) +
-            COALESCE((a.booklet2_result->>'correct')::int,0)
-          ) DESC,
-          a.submitted_at ASC
-      ) AS rank
-     FROM exam_attempts a
-     JOIN exams e ON e.id=a.exam_id
-     JOIN students s ON s.id=a.student_id
-     ORDER BY e.title,rank`
-  );
-
-  res.json(result.rows);
-}));
-
-// جزئیات آزمون‌ها برای مدیر
-app.get("/api/admin/exams", requireAdmin, asyncRoute(async (req, res) => {
-  const result = await pool.query(
-    `SELECT id,title,description,status,start_at,entry_deadline,
-      booklet1_duration,booklet2_duration,created_at
-     FROM exams ORDER BY created_at DESC`
-  );
-
-  res.json(result.rows);
-}));
-
-// خطای عمومی
-app.use((err, req, res, next) => {
-  console.error(err);
-  res.status(500).json({ error: "خطای داخلی سرور رخ داد." });
-});
-
-initializeDatabase()
-  .then(() => {
-    app.listen(PORT, () => {
-      console.log("PATOGH DARSI RUNNING ON " + PORT);
-    });
-  })
-  .catch(error => {
-    console.error("Database startup failed:", error);
-    process.exit(1);
-  });
