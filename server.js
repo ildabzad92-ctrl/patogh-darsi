@@ -1011,42 +1011,41 @@ app.get("/api/attempts/:id/result", (req, res) => {
 });
 
 // -------------------------
-// نتایج پنل مدیریت
+// -------------------------
+// دریافت نتایج برای پنل مدیریت
 // -------------------------
 
 app.get("/api/admin/results", requireAdmin, (req, res) => {
-  const completed = [...attempts.values()]
-    .filter(attempt => attempt.submittedAt && attempt.result);
+  const rows = [...attempts.values()]
+    .filter(attempt => attempt.submittedAt && attempt.result)
+    .map(attempt => {
+      const exam = exams.get(attempt.examId);
 
-  const results = completed.map(attempt => {
-    const exam = exams.get(attempt.examId);
+      return {
+        id: attempt.id,
+        examId: attempt.examId,
+        examTitle: exam ? exam.title : "آزمون حذف‌شده",
+        name: attempt.name,
+        family: attempt.family,
+        rank: getRank(attempt),
+        score: attempt.result.score,
+        percent: attempt.result.percent,
+        totalCorrect: attempt.result.totalCorrect,
+        totalWrong: attempt.result.totalWrong,
+        totalUnanswered: attempt.result.totalUnanswered,
+        totalQuestions: attempt.result.totalQuestions,
+        submittedAt: attempt.submittedAt
+      };
+    });
 
-    return {
-      id: attempt.id,
-      examId: attempt.examId,
-      examTitle: exam?.title || "آزمون حذف‌شده",
-      name: attempt.name,
-      family: attempt.family,
-      rank: getRank(attempt),
-      score: attempt.result.score,
-      percent: attempt.result.percent,
-      totalCorrect: attempt.result.totalCorrect,
-      totalWrong: attempt.result.totalWrong,
-      totalUnanswered: attempt.result.totalUnanswered,
-      totalQuestions: attempt.result.totalQuestions,
-      submittedAt: attempt.submittedAt
-    };
-  });
-
-  results.sort((a, b) => {
-    if (a.examTitle !== b.examTitle) {
+  rows.sort((a, b) => {
+    if (a.examId !== b.examId) {
       return a.examTitle.localeCompare(b.examTitle, "fa");
     }
-
     return a.rank - b.rank;
   });
 
-  res.json(results);
+  res.json(rows);
 });
 
 // -------------------------
